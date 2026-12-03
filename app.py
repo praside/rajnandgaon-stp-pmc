@@ -134,7 +134,7 @@ with h2:
         st.query_params.clear()
         st.rerun()
 
-# Calculate Reminders & Escalation (Supports both Date and Date+Time strings)
+# Calculate Reminders & Escalation
 total_cnt = len(df_rec)
 pending_cnt = 0
 approved_cnt = 0
@@ -155,7 +155,6 @@ if not df_rec.empty:
             pending_cnt += 1
             try:
                 ref_raw = str(row["Last_Action_Date"]).strip() if str(row["Last_Action_Date"]).strip() else str(row["Issue_Date"]).strip()
-                # Extract YYYY-MM-DD part even if time is attached
                 date_only_part = ref_raw[:10]
                 days = max(0, (today_naive - datetime.strptime(date_only_part, "%Y-%m-%d")).days)
                 df_rec.at[idx, "Days_Elapsed"] = days
@@ -386,12 +385,23 @@ with tab4:
             d_row = df_rec[df_rec["ID"] == draft_id].iloc[0]
             rem_num = int(d_row["Rem_Count_Int"]) + 1
 
-            letter_draft = f"""To,
-The Competent Authority,
-{d_row['Category_Dept']}, Rajnandgaon (C.G.)
-
-Sub: REMINDER-{rem_num} — {d_row['Subject']} ({d_row['Component']})
-Ref: Our earlier office letter no. {d_row['Letter_No']} dated {d_row['Issue_Date']}
-
-Sir/Madam,
-With reference to the subject cited above under the project "CONSTRUCTION, TESTING, COMMISSIONING OF ALL THE COMPONENTS OF RAJNANDGAON SEWAGE MASTER PLAN WITH 15 YEARS
+            draft_lines = [
+                "To,",
+                "The Competent Authority,",
+                f"{d_row['Category_Dept']}, Rajnandgaon (C.G.)",
+                "",
+                f"Sub: REMINDER-{rem_num} - {d_row['Subject']} ({d_row['Component']})",
+                f"Ref: Our earlier office letter no. {d_row['Letter_No']} dated {d_row['Issue_Date']}",
+                "",
+                "Sir/Madam,",
+                f"With reference to the subject cited above under the project CONSTRUCTION, TESTING, COMMISSIONING OF ALL THE COMPONENTS OF RAJNANDGAON SEWAGE MASTER PLAN WITH 15 YEARS O&M, we would like to draw your kind attention that the requisite clearance/action regarding {d_row['Subject']} ({d_row['Extra_Details']}) is still awaited from your good office.",
+                "",
+                "Since the project work is time-bound and critical in nature, it is humbly requested to kindly accord necessary approval / action at the earliest.",
+                "",
+                "Thanking you,",
+                "Yours faithfully,",
+                "Project Management Consultant (PMC)",
+                "Rajnandgaon Sewage Master Plan"
+            ]
+            letter_draft = "\n".join(draft_lines)
+            st.text_area("Copy karke Letterhead par print karein:", value=letter_draft, height=310)
