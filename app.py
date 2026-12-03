@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import gspread
 from google.oauth2.service_account import Credentials
@@ -67,7 +68,7 @@ if not st.session_state.authenticated:
     with c2:
         st.markdown("<br><br>", unsafe_allow_html=True)
         st.title("🏗️ PMC Digital Control Room")
-        st.caption("CONSTRUCTION, TESTING, COMMISSIONING OF ALL COMPONENTS OF RAJNANDGAON SEWAGE MASTER PLAN (15 YRS O&M)")
+        st.caption("CONSTRUCTION, TESTING, COMMISSIONING OF ALL COMPONENTS OF RAJNANDGAON SEWAGE TREATMENT PLAN (15 YRS O&M)")
         op_name = st.text_input("Operator / Engineer Name (Audit Log ke liye):", placeholder="e.g. Rahul Verma")
         pwd = st.text_input("Team Access Password:", type="password")
         if st.button("Unlock Portal", use_container_width=True, type="primary"):
@@ -124,11 +125,39 @@ STATUS_PROGRESS = {
     "Rejected": 100
 }
 
-# Top Header
+# Top Header with Greeting & Live Ticking IST Clock
 h1, h2 = st.columns([5, 1])
 with h1:
-    st.markdown("## 🏗️ Rajnandgaon Sewage Master Plan (15 Yrs O&M)")
-    st.caption(f"👤 Logged in as: **{st.session_state.operator_name}** | 15 MLD STP • 26 MLD STP • Both • Custom Components")
+    st.markdown("## 🏗️ Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)")
+    components.html(f"""
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #334155; font-size: 14.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; padding: 2px 0;">
+        <span>👋 <b>Hello {st.session_state.operator_name} Sir!</b></span>
+        <span style="color: #94a3b8;">|</span>
+        <span id="live-ist-clock" style="background: #e2e8f0; color: #0f172a; padding: 3px 10px; border-radius: 6px; font-weight: 600; font-size: 13px;">Loading IST time...</span>
+    </div>
+    <script>
+    function updateISTClock() {{
+        const now = new Date();
+        const datePart = now.toLocaleDateString('en-IN', {{
+            timeZone: 'Asia/Kolkata',
+            weekday: 'long',
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric'
+        }});
+        const timePart = now.toLocaleTimeString('en-IN', {{
+            timeZone: 'Asia/Kolkata',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: true
+        }}).toUpperCase();
+        document.getElementById('live-ist-clock').innerHTML = '📅 ' + datePart + ' &nbsp;•&nbsp; 🕒 ' + timePart + ' IST';
+    }}
+    updateISTClock();
+    setInterval(updateISTClock, 1000);
+    </script>
+    """, height=34)
 with h2:
     if st.button("🔒 Logout", use_container_width=True):
         st.session_state.authenticated = False
@@ -393,7 +422,6 @@ with tab3:
             "Other"
         }
         saved_actions = []
-        # Read custom actions from both Records (Status) and History (Stage_Title)
         for col_vals in [df_rec["Status"].tolist(), df_hist["Stage_Title"].tolist()]:
             for x in col_vals:
                 val = str(x).strip()
@@ -414,7 +442,6 @@ with tab3:
         else:
             new_rem_days = 0
 
-        # Show custom Action input ONLY when "Other" is selected
         custom_action = ""
         if action_type == "Other":
             custom_action = st.text_input("Naya Action / Status Naam Likhein *", placeholder="e.g. Site Survey Completed / File Forwarded to SE", key="upd_custom_act")
@@ -493,14 +520,14 @@ with tab4:
                 f"Ref: Our earlier office letter no. {d_row['Letter_No']} dated {d_row['Issue_Date']}",
                 "",
                 "Sir/Madam,",
-                f"With reference to the subject cited above under the project CONSTRUCTION, TESTING, COMMISSIONING OF ALL THE COMPONENTS OF RAJNANDGAON SEWAGE MASTER PLAN WITH 15 YEARS O&M, we would like to draw your kind attention that the requisite clearance/action regarding {d_row['Subject']} ({d_row['Extra_Details']}) is still awaited from your good office.",
+                f"With reference to the subject cited above under the project CONSTRUCTION, TESTING, COMMISSIONING OF ALL THE COMPONENTS OF RAJNANDGAON SEWAGE TREATMENT PLAN WITH 15 YEARS O&M, we would like to draw your kind attention that the requisite clearance/action regarding {d_row['Subject']} ({d_row['Extra_Details']}) is still awaited from your good office.",
                 "",
                 "Since the project work is time-bound and critical in nature, it is humbly requested to kindly accord necessary approval / action at the earliest.",
                 "",
                 "Thanking you,",
                 "Yours faithfully,",
                 "Project Management Consultant (PMC)",
-                "Rajnandgaon Sewage Master Plan"
+                "Rajnandgaon Sewage Treatment Plan"
             ]
             letter_draft = "\n".join(draft_lines)
             st.text_area("Copy karke Letterhead par print karein:", value=letter_draft, height=310)
