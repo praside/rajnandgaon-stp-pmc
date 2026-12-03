@@ -228,10 +228,10 @@ with tab1:
             st.markdown(f"""
             <div class='{card_cls}'>
                 <div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;'>
-                    <span><b>#{row['ID']}</b> | <span style='color:#1e3a8a;font-weight:bold;'>{row['Component']}</span> • <b>{row['Category_Dept']}</b> • Ref: <code>{row['Letter_No']}</code></span>
+                    <span><b>#{row['ID']}</b> | <span style='color:#1e3a8a;font-weight:bold;'>{row['Component']}</span> • <b>{row['Category_Dept']}</b> • Ref: <code>{row['Letter_No'] or 'N/A'}</code></span>
                     <div>{esc_html}<span class='{prio_cls}'>{row['Priority']}</span></div>
                 </div>
-                <h4 style='margin:8px 0 4px 0;'>{row['Subject']}</h4>
+                <h4 style='margin:8px 0 4px 0;'>{row['Subject'] or 'General Record'}</h4>
                 <div style='font-size:13px; color:#334155; margin-bottom:6px;'><b>Details / Location:</b> {row['Extra_Details'] or 'N/A'}</div>
                 <div style='font-size:12px; color:#475569;'>Issued: <b>{row['Issue_Date']}</b> | Last Action: <b>{row['Last_Action_Date']}</b> | Status: <b>{row['Status']}</b> | By: <i>{row['Updated_By']}</i></div>
                 <div style='font-size:13px; margin-top:4px;'>{rem_badge}</div>
@@ -242,15 +242,17 @@ with tab1:
             wa_msg = (f"*Rajnandgaon STP PMC Update*\n"
                       f"*Component:* {row['Component']}\n"
                       f"*Dept:* {row['Category_Dept']}\n"
-                      f"*Letter No:* {row['Letter_No']}\n"
-                      f"*Subject:* {row['Subject']}\n"
+                      f"*Letter No:* {row['Letter_No'] or 'N/A'}\n"
+                      f"*Subject:* {row['Subject'] or 'General Record'}\n"
                       f"*Current Status:* {row['Status']} (Last Update: {row['Last_Action_Date']})\n"
                       f"*Details:* {row['Extra_Details']}")
             wa_url = f"https://wa.me/?text={urllib.parse.quote(wa_msg)}"
 
             col_exp, col_wa = st.columns([4, 1])
             with col_exp:
-                with st.expander(f"📂 {row['Subject']} ({row['Letter_No']}) — Timeline & Document"):
+                title_lbl = row['Subject'] if str(row['Subject']).strip() else "General Record"
+                ref_lbl = f" ({row['Letter_No']})" if str(row['Letter_No']).strip() and str(row['Letter_No']).strip() != "N/A" else ""
+                with st.expander(f"📂 {title_lbl}{ref_lbl} — Timeline & Document"):
                     if row["Drive_Link"]:
                         st.markdown(f"📎 **[Scanned Letter / Document Kholne Ke Liye Yahan Click Karein]({row['Drive_Link']})**")
                     item_hist = df_hist[df_hist["Record_ID"] == row["ID"]]
@@ -295,11 +297,11 @@ with tab2:
             custom_cat = cc2.text_input("Naya Category / Department Naam Likhein *", placeholder="e.g. NHAI / Railway / Land Clearance")
 
     c4, c5, c6 = st.columns(3)
-    l_no = c4.text_input("Letter / File / Drawing Reference No *", key="add_lno")
+    l_no = c4.text_input("Letter / File / Drawing Reference No", key="add_lno")
     i_date = c5.date_input("Submission / Issue Date", now_ist().date(), key="add_idate")
     rem_days = c6.number_input("Reminder Kitne Din Baad Chahiye? *", min_value=1, max_value=90, value=5, step=1, key="add_rem")
 
-    subj = st.text_input("File / Subject Ka Naam *", key="add_subj")
+    subj = st.text_input("File / Subject Ka Naam", key="add_subj")
     extra_det = st.text_area("Koi Bhi Extra Details (Chainage, Khasra No, Encroachment details, Officer name aadi):", key="add_det")
     d_link = st.text_input("Google Drive Scanned PDF / Photo Link (Optional)", key="add_link")
 
@@ -311,17 +313,17 @@ with tab2:
             st.error("Kripya naya Project Component naam likhein!")
         elif not final_cat:
             st.error("Kripya naya Category / Department naam likhein!")
-        elif not l_no.strip() or not subj.strip():
-            st.error("Letter No aur File/Subject ka naam bharna zaroori hai!")
         else:
             new_id = 1 if df_rec.empty else int(df_rec["ID"].max()) + 1
             curr_time_str = now_ist().strftime("%I:%M %p")
             d_str_only = i_date.strftime("%Y-%m-%d")
             d_str_with_time = f"{d_str_only} ({curr_time_str})"
+            final_lno = l_no.strip() if l_no.strip() else "N/A"
+            final_subj = subj.strip() if subj.strip() else f"{final_cat} - Entry #{new_id}"
             
-            records_ws.append_row([new_id, final_comp, final_cat, l_no.strip(), subj.strip(), extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
+            records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
             history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"Submitted with {rem_days}-day reminder. {extra_det.strip()}", st.session_state.operator_name])
-            st.success(f"Record #{new_id} save ho gaya! '{final_cat}' ab Category/Department list mein jud gaya hai.")
+            st.success(f"Record #{new_id} save ho gaya!")
             st.rerun()
 
 # TAB 3: UPDATE ACTION OR SEND REVISE LETTER
