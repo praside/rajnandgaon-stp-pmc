@@ -218,12 +218,18 @@ with tab1:
         for _, row in filtered.iloc[::-1].iterrows():
             prio_cls = "badge-high" if row["Priority"] == "High" else ("badge-med" if row["Priority"] == "Medium" else "badge-low")
             card_cls = "record-card-overdue" if row["Is_Overdue"] else "record-card"
-            prog = STATUS_PROGRESS.get(row["Status"], 20)
+            prog = STATUS_PROGRESS.get(row["Status"], 50 if row["Status"] not in ["Approved / Closed", "Rejected"] else 100)
             rem_cnt = int(row["Rem_Count_Int"])
 
             esc_html = f"<span class='esc-badge'>Escalation: Reminder #{rem_cnt} Sent</span> " if rem_cnt > 0 else ""
-            rem_badge = (f"<span style='color:#dc2626;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{row['Reminder_Days']} din — Revise Letter bhejein)</span>"
-                         if row["Is_Overdue"] else f"<span style='color:#16a34a;'>⏰ Reminder: {row['Reminder_Days']} din ({int(row['Days_Elapsed'])} din beete)</span>")
+            if row["Status"] == "Approved / Closed":
+                rem_badge = "<span style='color:#16a34a;font-weight:bold;'>✅ Completed / Closed</span>"
+            elif row["Status"] == "Rejected":
+                rem_badge = "<span style='color:#dc2626;font-weight:bold;'>❌ Rejected</span>"
+            elif row["Is_Overdue"]:
+                rem_badge = f"<span style='color:#dc2626;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{row['Reminder_Days']} din — Revise Letter bhejein)</span>"
+            else:
+                rem_badge = f"<span style='color:#16a34a;'>⏰ Reminder: {row['Reminder_Days']} din ({int(row['Days_Elapsed'])} din beete)</span>"
 
             st.markdown(f"""
             <div class='{card_cls}'>
@@ -267,12 +273,10 @@ with tab1:
 with tab2:
     st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
     
-    # Dynamic Component list (Default + Previously saved custom components)
     base_comps = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
     saved_comps = [str(x).strip() for x in df_rec["Component"].unique().tolist() if str(x).strip() and str(x).strip() not in base_comps and str(x).strip() != "Other"] if not df_rec.empty else []
     all_comp_options = base_comps + saved_comps + ["Other"]
 
-    # Dynamic Category / Dept list (Only saved custom categories + "Other")
     saved_cats = []
     if not df_rec.empty:
         for x in df_rec["Category_Dept"].unique().tolist():
@@ -286,7 +290,6 @@ with tab2:
     cat_choice = c2.selectbox("Category / Department *", all_cat_options, key="add_cat_sel")
     prio = c3.selectbox("Priority Level", ["High", "Medium", "Normal"], key="add_prio_sel")
 
-    # Show custom text input ONLY when "Other" is selected
     custom_comp = ""
     custom_cat = ""
     if comp_choice == "Other" or cat_choice == "Other":
@@ -326,56 +329,89 @@ with tab2:
             st.success(f"Record #{new_id} save ho gaya!")
             st.rerun()
 
-# TAB 3: UPDATE ACTION OR SEND REVISE LETTER
+# TAB 3: UPDATE ACTION OR SEND REVISE LETTER (Dynamic "Other" + Conditional Reminder)
 with tab3:
     if df_rec.empty:
         st.info("Update karne ke liye koi record nahi hai.")
     else:
         upd_id = st.selectbox("Case / File Chunein:", df_rec["ID"].tolist(),
-                              format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Component'].values[0]} - {df_rec[df_rec['ID']==x]['Category_Dept'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}")
+                              format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Component'].values[0]} - {df_rec[df_rec['ID']==x]['Category_Dept'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}",
+                              key="upd_case_sel")
         sel_curr = df_rec[df_rec["ID"] == upd_id].iloc[0]
         curr_rem_cnt = int(sel_curr["Rem_Count_Int"])
         st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent Till Date: **{curr_rem_cnt}**")
 
-        with st.form("upd_form", clear_on_submit=True):
-            c1, c2, c3 = st.columns(3)
-            action_type = c1.selectbox("Kya Action Lena Hai? *", [
-                "Revise / Reminder Letter Sent (Action nahi hone par)",
-                "Department Response Received (Jawab aaya)",
-                "Joint Site Inspection Done",
-                "Query Raised by Dept",
-                "Reply Submitted",
-                "Approved / Closed (Kaam Pura Hua)",
-                "Rejected"
-            ])
-            u_date = c2.date_input("Action / Letter Date", now_ist().date())
-            new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (Days)", min_value=1, max_value=90, value=int(sel_curr["Reminder_Days"]) if str(sel_curr["Reminder_Days"]).isdigit() else 5, step=1)
+        # Build dynamic Action list (Default + Previously saved custom actions + "Other")
+        base_actions = [
+            "Revise / Reminder Letter Sent (Action nahi hone par)",
+            "Department Response Received (Jawab aaya)",
+            "Joint Site Inspection Done",
+            "Query Raised by Dept",
+            "Reply Submitted",
+            "Approved / Closed (Kaam Pura Hua)",
+            "Rejected"
+        ]
+        base_clean = [a.split(" (")[0] for a in base_actions] + ["Submitted / Pending"]
+        saved_actions = []
+        for x in df_rec["Status"].unique().tolist():
+            val = str(x).strip()
+            if val and val not in base_clean and val != "Other" and val not in saved_actions:
+                saved_actions.append(val)
 
-            rev_letter_no = st.text_input("Naya Revise Letter No (Agar Revise/Reminder letter bhej rahe hain toh likhein):")
-            u_rem = st.text_area("Action / Response Details (Kya jawab mila ya revise letter mein kya bheja?) *")
+        all_action_options = base_actions + saved_actions + ["Other"]
 
-            if st.form_submit_button("🔄 Update Timeline & Reset Timer", type="primary"):
-                if not u_rem:
-                    st.error("Details likhna zaroori hai!")
+        # Check if Approved/Closed or Rejected is selected to hide Reminder Days
+        c1, c2, c3 = st.columns(3)
+        action_type = c1.selectbox("Kya Action Lena Hai? *", all_action_options, key="upd_action_sel")
+        u_date = c2.date_input("Action / Letter Date", now_ist().date(), key="upd_date_sel")
+
+        is_closed = ("Approved / Closed" in action_type) or (action_type == "Rejected")
+        if not is_closed:
+            default_rem = int(sel_curr["Reminder_Days"]) if str(sel_curr["Reminder_Days"]).isdigit() else 5
+            new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (Days)", min_value=1, max_value=90, value=default_rem, step=1, key="upd_rem_days")
+        else:
+            new_rem_days = 0
+
+        # Show custom Action input ONLY when "Other" is selected
+        custom_action = ""
+        if action_type == "Other":
+            custom_action = st.text_input("Naya Action / Status Naam Likhein *", placeholder="e.g. Site Survey Completed / File Forwarded")
+
+        rev_letter_no = st.text_input("Naya Revise Letter No (Agar Revise/Reminder letter bhej rahe hain toh likhein):", key="upd_rev_no")
+        u_rem = st.text_area("Action / Response Details (Kya jawab mila ya revise letter mein kya bheja?) *", key="upd_remarks")
+
+        if st.button("🔄 Update Timeline & Reset Timer", type="primary"):
+            if action_type == "Other" and not custom_action.strip():
+                st.error("Kripya naya Action / Status naam likhein!")
+            elif not u_rem.strip():
+                st.error("Details likhna zaroori hai!")
+            else:
+                curr_time_str = now_ist().strftime("%I:%M %p")
+                d_str_with_time = f"{u_date.strftime('%Y-%m-%d')} ({curr_time_str})"
+                
+                cell = records_ws.find(str(upd_id), in_column=1)
+                is_revise = "Revise" in action_type
+                new_rem_cnt = curr_rem_cnt + 1 if is_revise else curr_rem_cnt
+
+                if action_type == "Other":
+                    clean_status = custom_action.strip()
+                elif is_revise:
+                    clean_status = "Revise / Reminder Letter Sent"
+                elif "Approved" in action_type:
+                    clean_status = "Approved / Closed"
                 else:
-                    curr_time_str = now_ist().strftime("%I:%M %p")
-                    d_str_with_time = f"{u_date.strftime('%Y-%m-%d')} ({curr_time_str})"
-                    
-                    cell = records_ws.find(str(upd_id), in_column=1)
-                    is_revise = "Revise" in action_type
-                    new_rem_cnt = curr_rem_cnt + 1 if is_revise else curr_rem_cnt
-                    clean_status = "Revise / Reminder Letter Sent" if is_revise else ("Approved / Closed" if "Approved" in action_type else action_type.split(" (")[0])
+                    clean_status = action_type.split(" (")[0]
 
-                    records_ws.update_cell(cell.row, 8, int(new_rem_days))
-                    records_ws.update_cell(cell.row, 9, int(new_rem_cnt))
-                    records_ws.update_cell(cell.row, 10, clean_status)
-                    records_ws.update_cell(cell.row, 12, d_str_with_time)
-                    records_ws.update_cell(cell.row, 14, st.session_state.operator_name)
+                records_ws.update_cell(cell.row, 8, int(new_rem_days))
+                records_ws.update_cell(cell.row, 9, int(new_rem_cnt))
+                records_ws.update_cell(cell.row, 10, clean_status)
+                records_ws.update_cell(cell.row, 12, d_str_with_time)
+                records_ws.update_cell(cell.row, 14, st.session_state.operator_name)
 
-                    stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
-                    history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem, st.session_state.operator_name])
-                    st.success(f"Timeline update ho gayi! ({d_str_with_time})")
-                    st.rerun()
+                stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no.strip()})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
+                history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem.strip(), st.session_state.operator_name])
+                st.success(f"Timeline update ho gayi! ({d_str_with_time})")
+                st.rerun()
 
 # TAB 4: DEPT SUMMARY & AUTO REVISE LETTER DRAFT GENERATOR
 with tab4:
