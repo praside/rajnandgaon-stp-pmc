@@ -126,7 +126,7 @@ STATUS_PROGRESS = {
 h1, h2 = st.columns([5, 1])
 with h1:
     st.markdown("## 🏗️ Rajnandgaon Sewage Master Plan (15 Yrs O&M)")
-    st.caption(f"👤 Logged in as: **{st.session_state.operator_name}** | 15 MLD STP • 26 MLD STP • Network • Clearances & Drawings")
+    st.caption(f"👤 Logged in as: **{st.session_state.operator_name}** | 15 MLD STP • 26 MLD STP • Both • Custom Components")
 with h2:
     if st.button("🔒 Logout", use_container_width=True):
         st.session_state.authenticated = False
@@ -199,7 +199,8 @@ with tab1:
     else:
         f1, f2, f3 = st.columns([2, 1, 1])
         search_q = f1.text_input("🔍 Search (Road, Railway, Land, Drawing, Letter No):")
-        comp_f = f2.selectbox("Component:", ["All", "15 MLD STP", "26 MLD STP", "Sewer Network", "Common / General"])
+        comp_options_filter = ["All"] + sorted(df_rec["Component"].astype(str).unique().tolist())
+        comp_f = f2.selectbox("Component:", comp_options_filter)
         status_f = f3.selectbox("Filter:", ["All", "🚨 Reminder / Revise Due Only", "Pending Only", "Approved / Closed"])
 
         filtered = df_rec.copy()
@@ -265,7 +266,13 @@ with tab2:
     st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
     with st.form("add_form", clear_on_submit=True):
         c1, c2, c3 = st.columns(3)
-        comp = c1.selectbox("Project Component *", ["15 MLD STP", "26 MLD STP", "Sewer Network", "Common / General"])
+        comp_choice = c1.selectbox("Project Component *", [
+            "15 MLD STP",
+            "26 MLD STP",
+            "Both (15 MLD & 26 MLD STP)",
+            "Sewer Network",
+            "Other (Niche Custom Naam Likhein)"
+        ])
         cat_choice = c2.selectbox("Category / Department *", [
             "Road Clearance (PWD / NHAI)",
             "Railway Crossing Clearance",
@@ -280,7 +287,9 @@ with tab2:
         ])
         prio = c3.selectbox("Priority Level", ["High", "Medium", "Normal"])
 
-        custom_cat = st.text_input("Agar upar 'Other' chuna hai toh Category/Dept ka naam yahan likhein:")
+        custom_col1, custom_col2 = st.columns(2)
+        custom_comp = custom_col1.text_input("Custom Component Naam (Agar 'Other' chuna hai toh yahan likhein):")
+        custom_cat = custom_col2.text_input("Custom Category / Dept Naam (Agar 'Other' chuna hai toh yahan likhein):")
 
         c4, c5, c6 = st.columns(3)
         l_no = c4.text_input("Letter / File / Drawing Reference No *")
@@ -292,6 +301,7 @@ with tab2:
         d_link = st.text_input("Google Drive Scanned PDF / Photo Link (Optional)")
 
         if st.form_submit_button("✅ Save Record & Set Reminder", type="primary"):
+            final_comp = custom_comp.strip() if (comp_choice.startswith("Other") and custom_comp.strip()) else comp_choice
             final_cat = custom_cat.strip() if (cat_choice.startswith("Other") and custom_cat.strip()) else cat_choice
             if not l_no or not subj:
                 st.error("Letter No aur File/Subject ka naam bharna zaroori hai!")
@@ -301,7 +311,7 @@ with tab2:
                 d_str_only = i_date.strftime("%Y-%m-%d")
                 d_str_with_time = f"{d_str_only} ({curr_time_str})"
                 
-                records_ws.append_row([new_id, comp, final_cat, l_no, subj, extra_det, d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link, st.session_state.operator_name])
+                records_ws.append_row([new_id, final_comp, final_cat, l_no, subj, extra_det, d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link, st.session_state.operator_name])
                 history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"Submitted with {rem_days}-day reminder. {extra_det}", st.session_state.operator_name])
                 st.success(f"Record #{new_id} save ho gaya! ({d_str_with_time})")
                 st.rerun()
@@ -312,7 +322,7 @@ with tab3:
         st.info("Update karne ke liye koi record nahi hai.")
     else:
         upd_id = st.selectbox("Case / File Chunein:", df_rec["ID"].tolist(),
-                              format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Category_Dept'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}")
+                              format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Component'].values[0]} - {df_rec[df_rec['ID']==x]['Category_Dept'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}")
         sel_curr = df_rec[df_rec["ID"] == upd_id].iloc[0]
         curr_rem_cnt = int(sel_curr["Rem_Count_Int"])
         st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent Till Date: **{curr_rem_cnt}**")
