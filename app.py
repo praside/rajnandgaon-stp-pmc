@@ -130,7 +130,7 @@ with h2:
         st.query_params.clear()
         st.rerun()
 
-# Calculate Reminders & Escalation
+# Calculate Reminders & Escalation (0 = No Reminder)
 total_cnt = len(df_rec)
 pending_cnt = 0
 approved_cnt = 0
@@ -139,8 +139,10 @@ overdue_list = []
 if not df_rec.empty:
     today_naive = now_ist().replace(tzinfo=None)
     for idx, row in df_rec.iterrows():
-        rem_days = int(row["Reminder_Days"]) if str(row["Reminder_Days"]).isdigit() else 5
+        raw_rem = str(row["Reminder_Days"]).strip()
+        rem_days = int(raw_rem) if raw_rem.isdigit() else 5
         rem_cnt = int(row["Reminder_Count"]) if str(row["Reminder_Count"]).isdigit() else 0
+        df_rec.at[idx, "Rem_Days_Int"] = rem_days
         df_rec.at[idx, "Rem_Count_Int"] = rem_cnt
 
         if row["Status"] == "Approved / Closed":
@@ -154,7 +156,8 @@ if not df_rec.empty:
                 date_only_part = ref_raw[:10]
                 days = max(0, (today_naive - datetime.strptime(date_only_part, "%Y-%m-%d")).days)
                 df_rec.at[idx, "Days_Elapsed"] = days
-                if days >= rem_days:
+                # Only trigger overdue if rem_days > 0
+                if rem_days > 0 and days >= rem_days:
                     df_rec.at[idx, "Is_Overdue"] = True
                     overdue_list.append(row)
                 else:
@@ -178,7 +181,7 @@ if overdue_list:
     with st.expander(f"🚨 REMINDER ALERT: {len(overdue_list)} Cases par tay samay mein action nahi hua (Revise Letter bhejein!)", expanded=True):
         for r in overdue_list:
             esc_txt = f"Reminder #{int(r['Rem_Count_Int'])+1} Due"
-            st.error(f"**#{r['ID']} [{r['Component']}] {r['Category_Dept']}** — `{r['Letter_No']}` ({r['Subject']}) | **{esc_txt}** • Beete: **{int(r['Days_Elapsed'])}/{r['Reminder_Days']} din**")
+            st.error(f"**#{r['ID']} [{r['Component']}] {r['Category_Dept']}** — `{r['Letter_No']}` ({r['Subject']}) | **{esc_txt}** • Beete: **{int(r['Days_Elapsed'])}/{int(r['Rem_Days_Int'])} din**")
 
 # 4 Navigation Tabs
 tab1, tab2, tab3, tab4 = st.tabs([
@@ -216,16 +219,19 @@ with tab1:
             card_cls = "record-card-overdue" if row["Is_Overdue"] else "record-card"
             prog = STATUS_PROGRESS.get(row["Status"], 60 if row["Status"] not in ["Approved / Closed", "Rejected"] else 100)
             rem_cnt = int(row["Rem_Count_Int"])
+            rem_d = int(row["Rem_Days_Int"])
 
             esc_html = f"<span class='esc-badge'>Escalation: Reminder #{rem_cnt} Sent</span> " if rem_cnt > 0 else ""
             if row["Status"] == "Approved / Closed":
                 rem_badge = "<span style='color:#16a34a;font-weight:bold;'>✅ Completed / Closed</span>"
             elif row["Status"] == "Rejected":
                 rem_badge = "<span style='color:#dc2626;font-weight:bold;'>❌ Rejected</span>"
+            elif rem_d == 0:
+                rem_badge = "<span style='color:#64748b;'>🔕 No Reminder Set</span>"
             elif row["Is_Overdue"]:
-                rem_badge = f"<span style='color:#dc2626;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{row['Reminder_Days']} din — Revise Letter bhejein)</span>"
+                rem_badge = f"<span style='color:#dc2626;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{rem_d} din — Revise Letter bhejein)</span>"
             else:
-                rem_badge = f"<span style='color:#16a34a;'>⏰ Reminder: {row['Reminder_Days']} din ({int(row['Days_Elapsed'])} din beete)</span>"
+                rem_badge = f"<span style='color:#16a34a;'>⏰ Reminder: {rem_d} din ({int(row['Days_Elapsed'])} din beete)</span>"
 
             st.markdown(f"""
             <div class='{card_cls}'>
@@ -299,13 +305,13 @@ with tab2:
     today_date = now_ist().date()
     l_no = c4.text_input("Letter / File / Drawing Reference No", key="add_lno")
     i_date = c5.date_input("Submission / Issue Date", value=today_date, max_value=today_date, key="add_idate")
-    rem_days = c6.number_input("Reminder Kitne Din Baad Chahiye? *", min_value=1, max_value=90, value=5, step=1, key="add_rem")
+    rem_days = c6.number_input("Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=5, step=1, key="add_rem")
 
     subj = st.text_input("File / Subject Ka Naam", key="add_subj")
     extra_det = st.text_area("Koi Bhi Extra Details (Chainage, Khasra No, Encroachment details, Officer name aadi):", key="add_det")
     d_link = st.text_input("Google Drive Scanned PDF / Photo Link (Optional)", key="add_link")
 
-    if st.button("✅ Save Record & Set Reminder", type="primary"):
+    if st.button("✅ Save Record", type="primary"):
         final_comp = custom_comp.strip() if comp_choice == "Other" else comp_choice
         final_cat = custom_cat.strip() if cat_choice == "Other" else cat_choice
 
@@ -320,9 +326,10 @@ with tab2:
             d_str_with_time = f"{d_str_only} ({curr_time_str})"
             final_lno = l_no.strip() if l_no.strip() else "N/A"
             final_subj = subj.strip() if subj.strip() else f"{final_cat} - Entry #{new_id}"
+            rem_note = "No reminder set." if int(rem_days) == 0 else f"Submitted with {rem_days}-day reminder."
             
             records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
-            history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"Submitted with {rem_days}-day reminder. {extra_det.strip()}", st.session_state.operator_name])
+            history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"{rem_note} {extra_det.strip()}".strip(), st.session_state.operator_name])
             st.success(f"Record #{new_id} save ho gaya!")
             st.rerun()
 
@@ -359,8 +366,8 @@ with tab3:
 
         is_closed = ("Approved / Closed" in action_type) or (action_type == "Rejected")
         if not is_closed:
-            default_rem = int(sel_curr["Reminder_Days"]) if str(sel_curr["Reminder_Days"]).isdigit() else 5
-            new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (Days)", min_value=1, max_value=90, value=default_rem, step=1, key="upd_rem_days")
+            default_rem = int(sel_curr["Rem_Days_Int"])
+            new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=default_rem, step=1, key="upd_rem_days")
         else:
             new_rem_days = 0
 
@@ -371,7 +378,7 @@ with tab3:
         rev_letter_no = st.text_input("Naya Revise Letter No (Agar Revise/Reminder letter bhej rahe hain toh likhein):", key="upd_rev_no")
         u_rem = st.text_area("Action / Response Details (Kya jawab mila ya revise letter mein kya bheja?) *", key="upd_remarks")
 
-        if st.button("🔄 Update Timeline & Reset Timer", type="primary"):
+        if st.button("Submit", type="primary"):
             if action_type == "Other" and not custom_action.strip():
                 st.error("Kripya naya Action / Status naam likhein!")
             elif not u_rem.strip():
@@ -401,7 +408,7 @@ with tab3:
 
                 stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no.strip()})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
                 history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem.strip(), st.session_state.operator_name])
-                st.success(f"Timeline update ho gayi! ({d_str_with_time})")
+                st.success(f"Submitted! ({d_str_with_time})")
                 st.rerun()
 
 # TAB 4: DEPT SUMMARY & AUTO REVISE LETTER DRAFT GENERATOR
