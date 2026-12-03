@@ -43,6 +43,12 @@ st.markdown("""
     .badge-low { background: #dcfce7; color: #15803d; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
     .esc-badge { background: #7f1d1d; color: white; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
     .noact-badge { background: #d97706; color: white; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
+    div[data-testid="manage-app-button"],
+    .stAppDeployButton,
+    #MainMenu, footer {
+        display: none !important;
+        visibility: hidden !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -71,7 +77,7 @@ def connect_gsheet():
 
 records_ws, history_ws, master_ws, users_ws = connect_gsheet()
 
-# Cached Users Loader (Fast Login & Instant Reruns)
+# Cached Users Loader
 @st.cache_data(ttl=60, show_spinner=False)
 def load_users_cached():
     raw_vals = users_ws.get_all_values()
@@ -125,6 +131,8 @@ if "active_tab" not in st.session_state:
     st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
 if "flash_msg" not in st.session_state:
     st.session_state.flash_msg = ""
+if "show_pwd_box" not in st.session_state:
+    st.session_state.show_pwd_box = False
 
 # Restore login session from URL query parameters on refresh
 if not st.session_state.authenticated:
@@ -232,7 +240,6 @@ def _parse_sheet_values(raw_vals, expected_cols, ws):
             df_empty[c] = ""
     return df_empty
 
-# Cached Data Loader (Eliminates API delay on every tab switch/filter)
 @st.cache_data(ttl=20, show_spinner=False)
 def load_all_sheets_cached():
     rec_cols = ["ID", "Component", "Category_Dept", "Letter_No", "Subject", "Extra_Details", "Issue_Date", "Reminder_Days", "Reminder_Count", "Status", "Priority", "Last_Action_Date", "Drive_Link", "Updated_By"]
@@ -273,7 +280,7 @@ def register_custom_master(field_type, custom_name, creator, created_on):
     clear_data_cache()
     return True
 
-# Run one-time backfill only once per session (not on every click)
+# Run one-time backfill only once per session
 if "backfill_done" not in st.session_state:
     st.session_state.backfill_done = True
     if not df_rec.empty:
@@ -315,8 +322,8 @@ STATUS_PROGRESS = {
 
 current_role = st.session_state.user_role
 
-# Top Header with Greeting, Role Badge & Live Ticking IST Clock
-h1, h2, h3 = st.columns([4.4, 0.8, 0.8])
+# Top Header with Greeting, Role Badge, Live IST Clock, Change Password, Sync & Logout
+h1, h2, h3, h4 = st.columns([4.1, 0.9, 0.65, 0.75])
 with h1:
     st.markdown("## 🏗️ Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)")
     badge_colors = {
@@ -356,17 +363,74 @@ with h1:
     </script>
     """, height=34)
 with h2:
+    if st.button("🔑 Password", use_container_width=True, help="Apna personal password badlein"):
+        st.session_state.show_pwd_box = not st.session_state.show_pwd_box
+with h3:
     if st.button("🔄 Sync", use_container_width=True, help="Google Sheet se latest data refresh karein"):
         clear_data_cache()
         load_users_cached.clear()
         st.rerun()
-with h3:
+with h4:
     if st.button("🔒 Logout", use_container_width=True):
         st.session_state.authenticated = False
         st.session_state.operator_name = ""
         st.session_state.user_role = "Engineer"
+        st.session_state.show_pwd_box = False
         st.query_params.clear()
         st.rerun()
+
+# Self-Service Change Password Box (Available for every logged-in user)
+if st.session_state.show_pwd_box:
+    with st.container(border=True):
+        st.markdown(f"#### 🔑 Change My Password (`{st.session_state.operator_name}`)")
+        with st.form("change_own_pwd_form", clear_on_submit=True):
+            pc1, pc2, pc3 = st.columns(3)
+            old_pwd_in = pc1.text_input("Current (Purana) Password *", type="password")
+            new_pwd_in = pc2.text_input("New (Naya) Password *", type="password")
+            conf_pwd_in = pc3.text_input("Confirm New Password *", type="password")
+
+            b_col1, b_col2 = st.columns([1, 4])
+            save_pwd_btn = b_col1.form_submit_button("💾 Save Password", type="primary", use_container_width=True)
+            cancel_pwd_btn = b_col2.form_submit_button("✖ Close")
+
+            if cancel_pwd_btn:
+                st.session_state.show_pwd_box = False
+                st.rerun()
+
+            if save_pwd_btn:
+                if not old_pwd_in or not new_pwd_in or not conf_pwd_in:
+                    st.error("Teeno password fields bharna zaroori hai!")
+                elif new_pwd_in.strip() != conf_pwd_in.strip():
+                    st.error("New Password aur Confirm Password match nahi kar rahe hain!")
+                elif len(new_pwd_in.strip()) < 3:
+                    st.warning("Password kam se kam 3 characters ka rakhein.")
+                else:
+                    # Verify against live Users sheet and update directly in Google Sheet
+                    all_u_rows = users_ws.get_all_values()
+                    headers_u = [h.strip() for h in all_u_rows[0]] if all_u_rows else ["ID", "Password", "Role"]
+                    id_col_idx = headers_u.index("ID") if "ID" in headers_u else (headers_u.index("Username") if "Username" in headers_u else 0)
+                    pwd_col_idx = headers_u.index("Password") if "Password" in headers_u else 1
+
+                    target_row = None
+                    current_stored_pwd = ""
+                    for r_idx, r_vals in enumerate(all_u_rows[1:], start=2):
+                        if len(r_vals) > id_col_idx and r_vals[id_col_idx].strip().lower() == st.session_state.operator_name.strip().lower():
+                            target_row = r_idx
+                            current_stored_pwd = r_vals[pwd_col_idx].strip() if len(r_vals) > pwd_col_idx else ""
+                            break
+
+                    if target_row is None:
+                        st.error("Google Sheet mein aapki User ID nahi mili!")
+                    elif old_pwd_in != current_stored_pwd:
+                        st.error("Current (Purana) Password galat hai!")
+                    else:
+                        clean_new_pwd = new_pwd_in.strip()
+                        users_ws.update_cell(target_row, pwd_col_idx + 1, clean_new_pwd)
+                        load_users_cached.clear()
+                        st.query_params["auth"] = make_user_token(st.session_state.operator_name, clean_new_pwd)
+                        st.session_state.show_pwd_box = False
+                        st.session_state.flash_msg = f"✅ {st.session_state.operator_name} Sir, aapka naya password Google Sheet mein update ho gaya hai!"
+                        st.rerun()
 
 # Calculate Reminders, In Progress (<5 days) vs No Action (5+ days)
 total_cnt = len(df_rec)
@@ -712,7 +776,6 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 else:
                     clean_status = action_type.split(" (")[0]
 
-                # Batch update row cells in a single API call instead of 5 separate calls
                 records_ws.update(f"H{cell.row}:N{cell.row}", [[
                     int(new_rem_days),
                     int(new_rem_cnt),
