@@ -20,7 +20,7 @@ def now_ist():
 def get_session_store():
     return {
         "salt": secrets.token_hex(16),
-        "sessions": {}  # sid -> {"uid": exact_uid, "pwd_hash": digest}
+        "sessions": {}
     }
 
 SESSION_STORE = get_session_store()
@@ -274,7 +274,6 @@ def connect_gsheet():
 
 records_ws, history_ws, master_ws, users_ws = connect_gsheet()
 
-# Ensure optional schema columns exist safely in Google Sheets without disturbing existing rows
 def ensure_sheet_headers(ws, required_cols):
     try:
         headers = ws.row_values(1)
@@ -293,7 +292,7 @@ def ensure_sheet_headers(ws, required_cols):
     except Exception:
         return required_cols
 
-# Cached Users Loader
+# Cached Users Loader with Flexible ID / Password / Role / Status Header Mapping
 @st.cache_data(ttl=60, show_spinner=False)
 def load_users_cached():
     raw_vals = users_ws.get_all_values()
@@ -304,8 +303,12 @@ def load_users_cached():
         raw_vals = users_ws.get_all_values()
 
     headers = [h.strip() for h in raw_vals[0]]
-    if "Username" in headers and "ID" not in headers:
-        headers[headers.index("Username")] = "ID"
+    lower_headers = [h.lower() for h in headers]
+
+    id_alias = next((headers[i] for i, lh in enumerate(lower_headers) if lh in ["id", "user_id", "userid", "username", "user", "login_id"]), None)
+    pwd_alias = next((headers[i] for i, lh in enumerate(lower_headers) if lh in ["password", "pass", "pwd"]), None)
+    role_alias = next((headers[i] for i, lh in enumerate(lower_headers) if lh in ["role", "user_role", "access"]), None)
+    status_alias = next((headers[i] for i, lh in enumerate(lower_headers) if lh in ["status", "state", "active"]), None)
 
     rows = raw_vals[1:]
     if not rows:
@@ -314,11 +317,21 @@ def load_users_cached():
         rows = [["Admin", default_admin_pwd, "Admin", "Active"]]
 
     padded_rows = [r + [""] * (len(headers) - len(r)) for r in rows]
-    df_u = pd.DataFrame(padded_rows, columns=headers)
-    for c in ["ID", "Password", "Role", "Status"]:
-        if c not in df_u.columns:
-            df_u[c] = "Active" if c == "Status" else ""
-    df_u["Status"] = df_u["Status"].apply(lambda x: "Inactive" if str(x).strip().lower() == "inactive" else "Active")
+    df_raw = pd.DataFrame(padded_rows, columns=headers)
+
+    df_u = pd.DataFrame()
+    df_u["ID"] = df_raw[id_alias] if id_alias and id_alias in df_raw.columns else df_raw.iloc[:, 0]
+    df_u["Password"] = df_raw[pwd_alias] if pwd_alias and pwd_alias in df_raw.columns else (df_raw.iloc[:, 1] if df_raw.shape[1] > 1 else "")
+    df_u["Role"] = df_raw[role_alias] if role_alias and role_alias in df_raw.columns else (df_raw.iloc[:, 2] if df_raw.shape[1] > 2 else "Engineer")
+    if status_alias and status_alias in df_raw.columns:
+        df_u["Status"] = df_raw[status_alias].apply(lambda x: "Inactive" if str(x).strip().lower() == "inactive" else "Active")
+    else:
+        df_u["Status"] = "Active"
+
+    df_u["ID"] = df_u["ID"].astype(str).str.strip()
+    df_u["Password"] = df_u["Password"].astype(str).str.strip()
+    df_u["Role"] = df_u["Role"].astype(str).str.strip()
+    df_u = df_u[df_u["ID"] != ""].reset_index(drop=True)
     return df_u[["ID", "Password", "Role", "Status"]]
 
 df_users = load_users_cached()
@@ -395,7 +408,9 @@ if not st.session_state.authenticated:
                 elif not pwd:
                     st.warning("Kripya Password likhein!")
                 else:
-                    matched = df_users[df_users["ID"].astype(str).str.strip().str.lower() == op_id.strip().lower()]
+                    load_users_cached.clear()
+                    fresh_users = load_users_cached()
+                    matched = fresh_users[fresh_users["ID"].astype(str).str.strip().str.lower() == op_id.strip().lower()]
                     if matched.empty:
                         st.error("Galat ID! Kripya sahi User ID dalein.")
                     else:
@@ -404,7 +419,7 @@ if not st.session_state.authenticated:
                             st.error("⛔ Aapka account Inactive (Deactivated) hai. Kripya Admin se sampark karein.")
                         else:
                             stored_pwd = str(u_row["Password"]).strip()
-                            if pwd == stored_pwd:
+                            if pwd.strip() == stored_pwd:
                                 exact_uid = str(u_row["ID"]).strip()
                                 sid = create_session_id(exact_uid, stored_pwd)
                                 st.session_state.authenticated = True
@@ -1139,7 +1154,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
 
     st.markdown("#### 🛠️ Admin Data Correction (Record Edit/Delete & Custom Lists)")
 
-    # Section A: Edit / Delete Any Wrong Case Record
     with st.expander("📝 Wrong Entry Edit Ya Delete Karein (Letter No, Date, Target Date, Drive Link, Details)", expanded=True):
         if df_rec.empty:
             st.info("Abhi koi record maujood nahi hai.")
@@ -1236,7 +1250,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
 
     st.markdown("---")
 
-    # Section B: Custom Saved Dropdown Options Management
     with st.expander("⚙️ Custom Saved Dropdown Options (Create • Rename • Delete)", expanded=False):
         cr1, cr2, cr3 = st.columns([2, 3, 1])
         new_field_type = cr1.selectbox(
@@ -1379,7 +1392,6 @@ elif st.session_state.active_tab == "👥 User Management":
     st.markdown("#### 👥 In-App User Management (Add User • Reset Password • Activate / Deactivate)")
     st.caption("Google Sheet khole bina yahin se naya Operator/Engineer banayein, password reset karein, ya user access activate/deactivate karein.")
 
-    # Add New User Form
     with st.expander("➕ Naya User Add Karein (Operator / Engineer / Admin)", expanded=True):
         with st.form("admin_add_user_form", clear_on_submit=True):
             uc1, uc2, uc3 = st.columns(3)
@@ -1403,7 +1415,6 @@ elif st.session_state.active_tab == "👥 User Management":
                     st.success(f"✅ User '{clean_uid}' ({new_urole}) successfully create ho gaya hai!")
                     st.rerun()
 
-    # Display Users Table (masking passwords)
     df_users_view = df_users.copy()
     df_users_view["Password_Masked"] = df_users_view["Password"].apply(lambda p: "•" * max(4, len(str(p).strip())))
     st.dataframe(
@@ -1418,7 +1429,6 @@ elif st.session_state.active_tab == "👥 User Management":
         }
     )
 
-    # Manage Existing User: Reset Password, Change Role, Activate / Deactivate
     with st.container(border=True):
         st.markdown("##### 🔧 Existing User Update Karein (Reset Password / Role / Deactivate)")
         user_ids_list = df_users["ID"].astype(str).str.strip().tolist()
