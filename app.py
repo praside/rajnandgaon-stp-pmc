@@ -296,8 +296,9 @@ with tab2:
             custom_cat = cc2.text_input("Naya Category / Department Naam Likhein *", placeholder="e.g. NHAI / Railway / Land Clearance")
 
     c4, c5, c6 = st.columns(3)
+    today_date = now_ist().date()
     l_no = c4.text_input("Letter / File / Drawing Reference No", key="add_lno")
-    i_date = c5.date_input("Submission / Issue Date", now_ist().date(), key="add_idate")
+    i_date = c5.date_input("Submission / Issue Date", value=today_date, max_value=today_date, key="add_idate")
     rem_days = c6.number_input("Reminder Kitne Din Baad Chahiye? *", min_value=1, max_value=90, value=5, step=1, key="add_rem")
 
     subj = st.text_input("File / Subject Ka Naam", key="add_subj")
@@ -325,7 +326,7 @@ with tab2:
             st.success(f"Record #{new_id} save ho gaya!")
             st.rerun()
 
-# TAB 3: UPDATE ACTION OR SEND REVISE LETTER (Clean List + "Other" + Conditional Reminder)
+# TAB 3: UPDATE ACTION OR SEND REVISE LETTER
 with tab3:
     if df_rec.empty:
         st.info("Update karne ke liye koi record nahi hai.")
@@ -337,7 +338,6 @@ with tab3:
         curr_rem_cnt = int(sel_curr["Rem_Count_Int"])
         st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent Till Date: **{curr_rem_cnt}**")
 
-        # Clean Action List (Removed old Dept Response, Inspection, Query, Reply options)
         base_actions = [
             "Revise / Reminder Letter Sent (Action nahi hone par)",
             "Approved / Closed (Kaam Pura Hua)",
@@ -353,8 +353,9 @@ with tab3:
         all_action_options = base_actions + saved_actions + ["Other"]
 
         c1, c2, c3 = st.columns(3)
+        today_date = now_ist().date()
         action_type = c1.selectbox("Kya Action Lena Hai? *", all_action_options, key="upd_action_sel")
-        u_date = c2.date_input("Action / Letter Date", now_ist().date(), key="upd_date_sel")
+        u_date = c2.date_input("Action / Letter Date", value=today_date, max_value=today_date, key="upd_date_sel")
 
         is_closed = ("Approved / Closed" in action_type) or (action_type == "Rejected")
         if not is_closed:
@@ -363,7 +364,6 @@ with tab3:
         else:
             new_rem_days = 0
 
-        # Show custom Action input ONLY when "Other" is selected
         custom_action = ""
         if action_type == "Other":
             custom_action = st.text_input("Naya Action / Status Naam Likhein *", placeholder="e.g. Site Survey Completed / File Forwarded")
