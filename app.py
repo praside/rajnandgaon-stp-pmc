@@ -18,7 +18,7 @@ st.markdown("""
 <style>
     .stApp { background-color: #f1f5f9; }
     .metric-card {
-        background: white; padding: 16px; border-radius: 12px;
+        background: white; padding: 14px; border-radius: 12px;
         box-shadow: 0 2px 6px rgba(0,0,0,0.06); border-left: 5px solid #2563eb;
         text-align: center; margin-bottom: 8px;
     }
@@ -32,10 +32,16 @@ st.markdown("""
         box-shadow: 0 2px 10px rgba(220,38,38,0.12); margin-bottom: 10px;
         border: 1.5px solid #f87171;
     }
+    .record-card-noaction {
+        background: #fffbeb; padding: 20px; border-radius: 12px;
+        box-shadow: 0 2px 10px rgba(217,119,6,0.12); margin-bottom: 10px;
+        border: 1.5px solid #fbbf24;
+    }
     .badge-high { background: #fee2e2; color: #b91c1c; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
     .badge-med { background: #fef3c7; color: #b45309; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
     .badge-low { background: #dcfce7; color: #15803d; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
     .esc-badge { background: #7f1d1d; color: white; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
+    .noact-badge { background: #d97706; color: white; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -130,9 +136,10 @@ with h2:
         st.query_params.clear()
         st.rerun()
 
-# Calculate Reminders & Escalation (0 = No Reminder)
+# Calculate Reminders, In Progress (<5 days) vs No Action (5+ days)
 total_cnt = len(df_rec)
-pending_cnt = 0
+in_progress_cnt = 0
+no_action_cnt = 0
 approved_cnt = 0
 overdue_list = []
 
@@ -149,32 +156,44 @@ if not df_rec.empty:
             approved_cnt += 1
             df_rec.at[idx, "Days_Elapsed"] = 0
             df_rec.at[idx, "Is_Overdue"] = False
+            df_rec.at[idx, "Is_No_Action"] = False
         elif row["Status"] != "Rejected":
-            pending_cnt += 1
             try:
                 ref_raw = str(row["Last_Action_Date"]).strip() if str(row["Last_Action_Date"]).strip() else str(row["Issue_Date"]).strip()
                 date_only_part = ref_raw[:10]
                 days = max(0, (today_naive - datetime.strptime(date_only_part, "%Y-%m-%d")).days)
                 df_rec.at[idx, "Days_Elapsed"] = days
-                # Only trigger overdue if rem_days > 0
+
+                # 5 din ya usse zyada bina update ke -> No Action, warna In Progress
+                if days >= 5:
+                    no_action_cnt += 1
+                    df_rec.at[idx, "Is_No_Action"] = True
+                else:
+                    in_progress_cnt += 1
+                    df_rec.at[idx, "Is_No_Action"] = False
+
                 if rem_days > 0 and days >= rem_days:
                     df_rec.at[idx, "Is_Overdue"] = True
                     overdue_list.append(row)
                 else:
                     df_rec.at[idx, "Is_Overdue"] = False
             except:
+                in_progress_cnt += 1
                 df_rec.at[idx, "Days_Elapsed"] = 0
                 df_rec.at[idx, "Is_Overdue"] = False
+                df_rec.at[idx, "Is_No_Action"] = False
         else:
             df_rec.at[idx, "Days_Elapsed"] = 0
             df_rec.at[idx, "Is_Overdue"] = False
+            df_rec.at[idx, "Is_No_Action"] = False
 
-# Top KPI Cards
-k1, k2, k3, k4 = st.columns(4)
+# Top KPI Cards (5 Cards: Total, In Progress, No Action, Revise Due, Approved)
+k1, k2, k3, k4, k5 = st.columns(5)
 k1.markdown(f"<div class='metric-card'><h4>📄 Total Cases</h4><h2>{total_cnt}</h2></div>", unsafe_allow_html=True)
-k2.markdown(f"<div class='metric-card' style='border-color:#f59e0b;'><h4>⏳ In Progress</h4><h2>{pending_cnt}</h2></div>", unsafe_allow_html=True)
-k3.markdown(f"<div class='metric-card' style='border-color:#dc2626;'><h4>🚨 Revise Letter Due</h4><h2 style='color:#dc2626;'>{len(overdue_list)}</h2></div>", unsafe_allow_html=True)
-k4.markdown(f"<div class='metric-card' style='border-color:#16a34a;'><h4>✅ Approved / Clear</h4><h2 style='color:#16a34a;'>{approved_cnt}</h2></div>", unsafe_allow_html=True)
+k2.markdown(f"<div class='metric-card' style='border-color:#3b82f6;'><h4>⏳ In Progress</h4><h2 style='color:#2563eb;'>{in_progress_cnt}</h2></div>", unsafe_allow_html=True)
+k3.markdown(f"<div class='metric-card' style='border-color:#d97706;'><h4>⚠️ No Action (5d+)</h4><h2 style='color:#d97706;'>{no_action_cnt}</h2></div>", unsafe_allow_html=True)
+k4.markdown(f"<div class='metric-card' style='border-color:#dc2626;'><h4>🚨 Revise Due</h4><h2 style='color:#dc2626;'>{len(overdue_list)}</h2></div>", unsafe_allow_html=True)
+k5.markdown(f"<div class='metric-card' style='border-color:#16a34a;'><h4>✅ Approved</h4><h2 style='color:#16a34a;'>{approved_cnt}</h2></div>", unsafe_allow_html=True)
 
 # Reminder Alert Banner
 if overdue_list:
@@ -200,15 +219,23 @@ with tab1:
         search_q = f1.text_input("🔍 Search (Road, Railway, Land, Drawing, Letter No):")
         comp_options_filter = ["All"] + sorted([x for x in df_rec["Component"].astype(str).unique().tolist() if x.strip()])
         comp_f = f2.selectbox("Component:", comp_options_filter)
-        status_f = f3.selectbox("Filter:", ["All", "🚨 Reminder / Revise Due Only", "Pending Only", "Approved / Closed"])
+        status_f = f3.selectbox("Filter:", [
+            "All",
+            "⏳ In Progress (< 5 Days)",
+            "⚠️ No Action (5+ Days)",
+            "🚨 Reminder / Revise Due Only",
+            "Approved / Closed"
+        ])
 
         filtered = df_rec.copy()
         if comp_f != "All":
             filtered = filtered[filtered["Component"] == comp_f]
-        if status_f == "🚨 Reminder / Revise Due Only":
+        if status_f == "⏳ In Progress (< 5 Days)":
+            filtered = filtered[(~filtered["Status"].isin(["Approved / Closed", "Rejected"])) & (filtered["Is_No_Action"] == False)]
+        elif status_f == "⚠️ No Action (5+ Days)":
+            filtered = filtered[filtered["Is_No_Action"] == True]
+        elif status_f == "🚨 Reminder / Revise Due Only":
             filtered = filtered[filtered["Is_Overdue"] == True]
-        elif status_f == "Pending Only":
-            filtered = filtered[~filtered["Status"].isin(["Approved / Closed", "Rejected"])]
         elif status_f == "Approved / Closed":
             filtered = filtered[filtered["Status"] == "Approved / Closed"]
         if search_q:
@@ -216,18 +243,26 @@ with tab1:
 
         for _, row in filtered.iloc[::-1].iterrows():
             prio_cls = "badge-high" if row["Priority"] == "High" else ("badge-med" if row["Priority"] == "Medium" else "badge-low")
-            card_cls = "record-card-overdue" if row["Is_Overdue"] else "record-card"
+            if row["Is_Overdue"]:
+                card_cls = "record-card-overdue"
+            elif row["Is_No_Action"]:
+                card_cls = "record-card-noaction"
+            else:
+                card_cls = "record-card"
+
             prog = STATUS_PROGRESS.get(row["Status"], 60 if row["Status"] not in ["Approved / Closed", "Rejected"] else 100)
             rem_cnt = int(row["Rem_Count_Int"])
             rem_d = int(row["Rem_Days_Int"])
 
             esc_html = f"<span class='esc-badge'>Escalation: Reminder #{rem_cnt} Sent</span> " if rem_cnt > 0 else ""
+            noact_html = f"<span class='noact-badge'>⚠️ No Action ({int(row['Days_Elapsed'])}d)</span> " if row["Is_No_Action"] else ""
+
             if row["Status"] == "Approved / Closed":
                 rem_badge = "<span style='color:#16a34a;font-weight:bold;'>✅ Completed / Closed</span>"
             elif row["Status"] == "Rejected":
                 rem_badge = "<span style='color:#dc2626;font-weight:bold;'>❌ Rejected</span>"
             elif rem_d == 0:
-                rem_badge = "<span style='color:#64748b;'>🔕 No Reminder Set</span>"
+                rem_badge = f"<span style='color:#64748b;'>🔕 No Reminder Set ({int(row['Days_Elapsed'])} din se koi update nahi)</span>"
             elif row["Is_Overdue"]:
                 rem_badge = f"<span style='color:#dc2626;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{rem_d} din — Revise Letter bhejein)</span>"
             else:
@@ -237,7 +272,7 @@ with tab1:
             <div class='{card_cls}'>
                 <div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;'>
                     <span><b>#{row['ID']}</b> | <span style='color:#1e3a8a;font-weight:bold;'>{row['Component']}</span> • <b>{row['Category_Dept']}</b> • Ref: <code>{row['Letter_No'] or 'N/A'}</code></span>
-                    <div>{esc_html}<span class='{prio_cls}'>{row['Priority']}</span></div>
+                    <div>{noact_html}{esc_html}<span class='{prio_cls}'>{row['Priority']}</span></div>
                 </div>
                 <h4 style='margin:8px 0 4px 0;'>{row['Subject'] or 'General Record'}</h4>
                 <div style='font-size:13px; color:#334155; margin-bottom:6px;'><b>Details / Location:</b> {row['Extra_Details'] or 'N/A'}</div>
@@ -423,6 +458,7 @@ with tab4:
             if not pending_df.empty:
                 summary = pending_df.groupby("Category_Dept").agg(
                     Pending_Cases=("ID", "count"),
+                    No_Action_5d=("Is_No_Action", "sum"),
                     Overdue_Reminders=("Is_Overdue", "sum")
                 ).reset_index()
                 st.dataframe(summary, use_container_width=True, hide_index=True)
