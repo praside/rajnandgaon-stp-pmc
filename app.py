@@ -6,12 +6,25 @@ from google.oauth2.service_account import Credentials
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import urllib.parse
+import hashlib
+import secrets
 
 st.set_page_config(page_title="Rajnandgaon STP - PMC Control Room", layout="wide", page_icon="🏗️")
 
 # Indian Standard Time (IST) Helper
 def now_ist():
     return datetime.now(ZoneInfo("Asia/Kolkata"))
+
+# Server-side ephemeral salt per running instance (not exposed in URL)
+@st.cache_resource
+def get_session_salt():
+    return secrets.token_hex(16)
+
+SESSION_SALT = get_session_salt()
+
+def make_session_sig(uid, pwd):
+    raw = f"{str(uid).strip().lower()}::{str(pwd).strip()}::{SESSION_SALT}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 # Modern Command-Center SaaS Styling (Light & Dark Mode Ready)
 st.markdown("""
@@ -277,10 +290,84 @@ if "flash_msg" not in st.session_state:
     st.session_state.flash_msg = ""
 if "show_pwd_box" not in st.session_state:
     st.session_state.show_pwd_box = False
+if "ls_checked" not in st.session_state:
+    st.session_state.ls_checked = False
+if "pending_ls_save" not in st.session_state:
+    st.session_state.pending_ls_save = None
+if "pending_ls_clear" not in st.session_state:
+    st.session_state.pending_ls_clear = False
 
-# Strip any shared URL login query params so shared links never auto-login another user
-if "op" in st.query_params or "auth" in st.query_params:
+# Keep URL free of any login query params
+if "op" in st.query_params or "auth" in st.query_params or "_ls_u" in st.query_params or "_ls_s" in st.query_params:
     st.query_params.clear()
+
+# Sync browser localStorage -> session_state on page load/refresh without exposing in URL
+if not st.session_state.authenticated and not st.session_state.ls_checked:
+    st.session_state.ls_checked = True
+    components.html("""
+    <script>
+    (function() {
+        try {
+            const u = localStorage.getItem("pmc_stp_u") || "";
+            const s = localStorage.getItem("pmc_stp_s") || "";
+            if (u && s) {
+                const parentWin = window.parent;
+                const url = new URL(parentWin.location.href);
+                if (url.searchParams.get("_ls_u") !== u || url.searchParams.get("_ls_s") !== s) {
+                    url.searchParams.set("_ls_u", u);
+                    url.searchParams.set("_ls_s", s);
+                    parentWin.history.replaceState({}, "", url.toString());
+                    parentWin.location.reload();
+                }
+            }
+        } catch (e) {}
+    })();
+    </script>
+    """, height=0)
+
+# Verify localStorage bridge values once if present
+q_lsu = st.query_params.get("_ls_u", "").strip()
+q_lss = st.query_params.get("_ls_s", "").strip()
+if q_lsu or q_lss:
+    st.query_params.clear()
+    if not st.session_state.authenticated and q_lsu and q_lss and not df_users.empty:
+        matched = df_users[df_users["ID"].astype(str).str.strip().str.lower() == q_lsu.lower()]
+        if not matched.empty:
+            u_row = matched.iloc[0]
+            exact_uid = str(u_row["ID"]).strip()
+            expected_sig = make_session_sig(exact_uid, str(u_row["Password"]).strip())
+            if q_lss == expected_sig:
+                st.session_state.authenticated = True
+                st.session_state.operator_name = exact_uid
+                st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
+
+# Apply pending localStorage save or clear after login/logout
+if st.session_state.pending_ls_save:
+    save_u, save_s = st.session_state.pending_ls_save
+    st.session_state.pending_ls_save = None
+    components.html(f"""
+    <script>
+    (function() {{
+        try {{
+            localStorage.setItem("pmc_stp_u", {save_u!r});
+            localStorage.setItem("pmc_stp_s", {save_s!r});
+        }} catch (e) {{}}
+    }})();
+    </script>
+    """, height=0)
+
+if st.session_state.pending_ls_clear:
+    st.session_state.pending_ls_clear = False
+    components.html("""
+    <script>
+    (function() {
+        try {
+            localStorage.removeItem("pmc_stp_u");
+            localStorage.removeItem("pmc_stp_s");
+        } catch (e) {}
+    })();
+    </script>
+    """, height=0)
 
 # Text-Input ID & Individual Password Login Screen
 if not st.session_state.authenticated:
@@ -316,7 +403,7 @@ if not st.session_state.authenticated:
                             st.session_state.authenticated = True
                             st.session_state.operator_name = exact_uid
                             st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
-                            st.query_params.clear()
+                            st.session_state.pending_ls_save = (exact_uid, make_session_sig(exact_uid, stored_pwd))
                             st.rerun()
                         else:
                             st.error("Galat Password! Apna personal password dalein.")
@@ -535,6 +622,7 @@ with h4:
         st.session_state.operator_name = ""
         st.session_state.user_role = "Engineer"
         st.session_state.show_pwd_box = False
+        st.session_state.pending_ls_clear = True
         st.query_params.clear()
         st.rerun()
 
@@ -585,6 +673,7 @@ if st.session_state.show_pwd_box:
                         clean_new_pwd = new_pwd_in.strip()
                         users_ws.update_cell(target_row, pwd_col_idx + 1, clean_new_pwd)
                         load_users_cached.clear()
+                        st.session_state.pending_ls_save = (st.session_state.operator_name, make_session_sig(st.session_state.operator_name, clean_new_pwd))
                         st.session_state.show_pwd_box = False
                         st.session_state.flash_msg = f"✅ {st.session_state.operator_name} Sir, aapka naya password Google Sheet mein update ho gaya hai!"
                         st.rerun()
