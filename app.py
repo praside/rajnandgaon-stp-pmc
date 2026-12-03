@@ -63,31 +63,37 @@ def connect_gsheet():
     try:
         users_ws = sheet.worksheet("Users")
     except gspread.WorksheetNotFound:
-        users_ws = sheet.add_worksheet(title="Users", rows=100, cols=2)
-        users_ws.append_row(["ID", "Password"])
+        users_ws = sheet.add_worksheet(title="Users", rows=100, cols=3)
+        users_ws.append_row(["ID", "Password", "Role"])
         default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
-        users_ws.append_row(["Admin", default_admin_pwd])
+        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
     return rec_ws, hist_ws, master_ws, users_ws
 
 records_ws, history_ws, master_ws, users_ws = connect_gsheet()
 
 def load_users():
     if not users_ws.row_values(1):
-        users_ws.append_row(["ID", "Password"])
+        users_ws.append_row(["ID", "Password", "Role"])
     df_u = pd.DataFrame(users_ws.get_all_records())
-    # Support legacy Username column if still present until renamed to ID
     if "Username" in df_u.columns and "ID" not in df_u.columns:
         df_u.rename(columns={"Username": "ID"}, inplace=True)
     if df_u.empty or "ID" not in df_u.columns or "Password" not in df_u.columns:
         default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
-        users_ws.append_row(["Admin", default_admin_pwd])
+        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
         df_u = pd.DataFrame(users_ws.get_all_records())
-    for c in ["ID", "Password"]:
+    for c in ["ID", "Password", "Role"]:
         if c not in df_u.columns:
             df_u[c] = ""
-    return df_u[["ID", "Password"]]
+    return df_u[["ID", "Password", "Role"]]
 
 df_users = load_users()
+
+def check_is_admin(uid, role_val):
+    if str(uid).strip().lower() == "admin":
+        return True
+    if str(role_val).strip().lower() == "admin":
+        return True
+    return False
 
 # Persistent Individual User Token Helper
 def make_user_token(uid, pwd):
@@ -98,6 +104,8 @@ if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "operator_name" not in st.session_state:
     st.session_state.operator_name = ""
+if "is_admin" not in st.session_state:
+    st.session_state.is_admin = False
 if "active_tab" not in st.session_state:
     st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
 if "flash_msg" not in st.session_state:
@@ -113,10 +121,12 @@ if not st.session_state.authenticated:
             u_row = matched.iloc[0]
             expected_tok = make_user_token(str(u_row["ID"]), str(u_row["Password"]))
             if q_auth == expected_tok:
+                exact_uid = str(u_row["ID"]).strip()
                 st.session_state.authenticated = True
-                st.session_state.operator_name = str(u_row["ID"]).strip()
+                st.session_state.operator_name = exact_uid
+                st.session_state.is_admin = check_is_admin(exact_uid, u_row["Role"])
 
-# Text-Input ID & Individual Password Login Screen (No Dropdown)
+# Text-Input ID & Individual Password Login Screen
 if not st.session_state.authenticated:
     c1, c2, c3 = st.columns([1, 2, 1])
     with c2:
@@ -143,6 +153,7 @@ if not st.session_state.authenticated:
                         exact_uid = str(u_row["ID"]).strip()
                         st.session_state.authenticated = True
                         st.session_state.operator_name = exact_uid
+                        st.session_state.is_admin = check_is_admin(exact_uid, u_row["Role"])
                         st.query_params["auth"] = make_user_token(exact_uid, stored_pwd)
                         st.query_params["op"] = exact_uid
                         st.rerun()
@@ -260,9 +271,10 @@ STATUS_PROGRESS = {
 h1, h2 = st.columns([5, 1])
 with h1:
     st.markdown("## 🏗️ Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)")
+    role_badge_html = "<span style='background:#dbeafe; color:#1e40af; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:700;'>Admin</span>" if st.session_state.is_admin else ""
     components.html(f"""
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #334155; font-size: 14.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; padding: 2px 0;">
-        <span>👋 <b>Hello {st.session_state.operator_name} Sir!</b></span>
+        <span>👋 <b>Hello {st.session_state.operator_name} Sir!</b> {role_badge_html}</span>
         <span style="color: #94a3b8;">|</span>
         <span id="live-ist-clock" style="background: #e2e8f0; color: #0f172a; padding: 3px 10px; border-radius: 6px; font-weight: 600; font-size: 13px;">Loading IST time...</span>
     </div>
@@ -293,6 +305,7 @@ with h2:
     if st.button("🔒 Logout", use_container_width=True):
         st.session_state.authenticated = False
         st.session_state.operator_name = ""
+        st.session_state.is_admin = False
         st.query_params.clear()
         st.rerun()
 
@@ -361,13 +374,14 @@ if overdue_list:
             esc_txt = f"Reminder #{int(r['Rem_Count_Int'])+1} Due"
             st.error(f"**#{r['ID']} [{r['Component']}] {r['Category_Dept']}** — `{r['Letter_No']}` ({r['Subject']}) | **{esc_txt}** • Beete: **{int(r['Days_Elapsed'])}/{int(r['Rem_Days_Int'])} din**")
 
-# Controlled Navigation Bar
+# Controlled Navigation Bar (Data Correction visible ONLY to Admin)
 TAB_LIST = [
     "📋 Live Tracking & WhatsApp",
     "➕ Add Any Detail / Letter",
-    "📨 Update Action / Revise Letter",
-    "🛠️ Data Correction"
+    "📨 Update Action / Revise Letter"
 ]
+if st.session_state.is_admin:
+    TAB_LIST.append("🛠️ Data Correction")
 
 if st.session_state.active_tab not in TAB_LIST:
     st.session_state.active_tab = TAB_LIST[0]
@@ -629,8 +643,12 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
                 st.rerun()
 
-# TAB 4: DATA CORRECTION (Only Custom "Other" Saved Options: Create • Rename • Delete)
+# TAB 4: DATA CORRECTION (Restricted strictly to Admin)
 elif st.session_state.active_tab == "🛠️ Data Correction":
+    if not st.session_state.is_admin:
+        st.error("⛔ Access Denied: Data Correction ka permission sirf Admin ko hai.")
+        st.stop()
+
     st.markdown("#### 🛠️ Custom Saved Options Management (Create • Rename • Delete)")
     st.caption("Yahan aap 'Other' ke sabhi custom Component, Category/Department, aur Action/Status ko naya bana (Create), Rename, ya Delete kar sakte hain.")
 
