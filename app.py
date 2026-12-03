@@ -629,67 +629,13 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
                 st.rerun()
 
-# TAB 4: DATA CORRECTION & INDIVIDUAL USER PASSWORD MANAGEMENT
+# TAB 4: DATA CORRECTION (Only Custom "Other" Saved Options: Create • Rename • Delete)
 elif st.session_state.active_tab == "🛠️ Data Correction":
-    st.markdown("#### 👥 User Login & Individual Password Management")
-    st.caption("Har Operator / Engineer ke liye alag login ID aur personal password yahan se banayein ya update karein.")
-
-    with st.expander("➕ Naya User Banayein ya Password Update Karein", expanded=True):
-        u_c1, u_c2, u_c3, u_c4 = st.columns([2, 2, 1.5, 1])
-        new_u_name = u_c1.text_input("Operator / Engineer Name:", placeholder="e.g. Rahul Verma", key="usr_new_name")
-        new_u_pwd = u_c2.text_input("Personal Password Set Karein:", type="password", placeholder="Password likhein", key="usr_new_pwd")
-        new_u_role = u_c3.selectbox("Role:", ["Operator", "Admin"], key="usr_new_role")
-        u_c4.markdown("<br>", unsafe_allow_html=True)
-        if u_c4.button("💾 Save User", type="primary", use_container_width=True):
-            clean_un = new_u_name.strip()
-            clean_pw = new_u_pwd.strip()
-            if not clean_un or not clean_pw:
-                st.error("User ka naam aur password dono bharna zaroori hai!")
-            else:
-                all_u_rows = users_ws.get_all_values()
-                updated_existing = False
-                for r_idx, r_vals in enumerate(all_u_rows[1:], start=2):
-                    if len(r_vals) >= 1 and r_vals[0].strip().lower() == clean_un.lower():
-                        users_ws.update_cell(r_idx, 1, clean_un)
-                        users_ws.update_cell(r_idx, 2, clean_pw)
-                        users_ws.update_cell(r_idx, 3, new_u_role)
-                        updated_existing = True
-                        break
-                if not updated_existing:
-                    users_ws.append_row([clean_un, clean_pw, new_u_role])
-                    st.success(f"✅ Naya user **{clean_un}** apna personal password ke saath create ho gaya hai!")
-                else:
-                    st.success(f"✅ **{clean_un}** ka password aur role update kar diya gaya hai!")
-                st.rerun()
-
-    # Show existing users list (Masked passwords + Delete option)
-    if not df_users.empty:
-        u_disp = df_users.copy()
-        u_disp["Password_Status"] = u_disp["Password"].apply(lambda p: "🔒 Set (" + "*" * min(len(str(p)), 6) + ")" if str(p).strip() else "Not Set")
-        st.dataframe(
-            u_disp[["Username", "Role", "Password_Status"]],
-            use_container_width=True,
-            hide_index=True
-        )
-        del_u_col1, del_u_col2 = st.columns([3, 1])
-        u_names_list = [str(x).strip() for x in df_users["Username"].tolist() if str(x).strip() and str(x).strip() != "Admin"]
-        if u_names_list:
-            del_u_target = del_u_col1.selectbox("Kisi User ko Hatana Hai?", u_names_list, key="usr_del_sel")
-            del_u_col2.markdown("<br>", unsafe_allow_html=True)
-            if del_u_col2.button("🗑️ Delete User", use_container_width=True):
-                all_u_rows = users_ws.get_all_values()
-                for r_idx in range(len(all_u_rows), 1, -1):
-                    if len(all_u_rows[r_idx - 1]) >= 1 and all_u_rows[r_idx - 1][0].strip() == del_u_target:
-                        users_ws.delete_rows(r_idx)
-                st.success(f"User **{del_u_target}** delete ho gaya!")
-                st.rerun()
-
-    st.markdown("---")
     st.markdown("#### 🛠️ Custom Saved Options Management (Create • Rename • Delete)")
     st.caption("Yahan aap 'Other' ke sabhi custom Component, Category/Department, aur Action/Status ko naya bana (Create), Rename, ya Delete kar sakte hain.")
 
     # 1. CREATE NEW CUSTOM OPTION DIRECTLY FROM DATA CORRECTION TAB
-    with st.expander("➕ Naya Custom Option Create Karein (Project Component / Category / Action)", expanded=False):
+    with st.expander("➕ Naya Custom Option Create Karein (Project Component / Category / Action)", expanded=True):
         cr1, cr2, cr3 = st.columns([2, 3, 1])
         new_field_type = cr1.selectbox(
             "Field Type Chunein:",
@@ -714,6 +660,8 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                     st.rerun()
                 else:
                     st.warning(f"'{clean_create}' pehle se **{new_field_type}** list mein maujood hai!")
+
+    st.markdown("---")
 
     custom_items = []
     if not df_mast.empty:
