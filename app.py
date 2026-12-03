@@ -14,101 +14,200 @@ st.set_page_config(page_title="Rajnandgaon STP - PMC Control Room", layout="wide
 def now_ist():
     return datetime.now(ZoneInfo("Asia/Kolkata"))
 
-# Adaptive Light & Dark Mode SaaS UI Styling
+# Modern Colorful Light & Dark Mode SaaS UI Styling
 st.markdown("""
 <style>
     :root {
-        --bg-page: #f1f5f9;
+        --bg-page: #eef2ff;
         --bg-card: #ffffff;
-        --bg-overdue: #fff8f8;
+        --bg-card-alt: #f8fafc;
+        --bg-overdue: #fff1f2;
         --bg-noaction: #fffbeb;
         --border-card: #e2e8f0;
         --text-main: #0f172a;
         --text-sub: #334155;
-        --text-muted: #475569;
-        --comp-accent: #1e3a8a;
-        --code-bg: #f1f5f9;
+        --text-muted: #64748b;
+        --comp-accent: #2563eb;
+        --code-bg: #eef2ff;
+        --shadow-soft: 0 6px 18px -4px rgba(15, 23, 42, 0.08);
+        --nav-bg: #ffffff;
+        --nav-active-bg: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+        --nav-active-txt: #ffffff;
     }
 
     @media (prefers-color-scheme: dark) {
         :root {
-            --bg-page: #0f172a;
-            --bg-card: #1e293b;
-            --bg-overdue: #2d161b;
-            --bg-noaction: #2b2111;
-            --border-card: #334155;
-            --text-main: #f8fafc;
-            --text-sub: #e2e8f0;
-            --text-muted: #cbd5e1;
+            --bg-page: #090d16;
+            --bg-card: #111827;
+            --bg-card-alt: #1f2937;
+            --bg-overdue: #2a1219;
+            --bg-noaction: #291d0c;
+            --border-card: #1f2937;
+            --text-main: #f9fafb;
+            --text-sub: #e5e7eb;
+            --text-muted: #9ca3af;
             --comp-accent: #60a5fa;
-            --code-bg: #0f172a;
+            --code-bg: #1e293b;
+            --shadow-soft: 0 8px 24px -6px rgba(0, 0, 0, 0.55);
+            --nav-bg: #111827;
+            --nav-active-bg: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+            --nav-active-txt: #ffffff;
         }
     }
 
-    /* Also adapt when Streamlit's internal dark theme is active */
     [data-testid="stAppViewContainer"][data-theme="dark"],
     .stApp[data-theme="dark"] {
-        --bg-page: #0f172a;
-        --bg-card: #1e293b;
-        --bg-overdue: #2d161b;
-        --bg-noaction: #2b2111;
-        --border-card: #334155;
-        --text-main: #f8fafc;
-        --text-sub: #e2e8f0;
-        --text-muted: #cbd5e1;
+        --bg-page: #090d16;
+        --bg-card: #111827;
+        --bg-card-alt: #1f2937;
+        --bg-overdue: #2a1219;
+        --bg-noaction: #291d0c;
+        --border-card: #1f2937;
+        --text-main: #f9fafb;
+        --text-sub: #e5e7eb;
+        --text-muted: #9ca3af;
         --comp-accent: #60a5fa;
-        --code-bg: #0f172a;
+        --code-bg: #1e293b;
+        --shadow-soft: 0 8px 24px -6px rgba(0, 0, 0, 0.55);
+        --nav-bg: #111827;
+        --nav-active-bg: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+        --nav-active-txt: #ffffff;
     }
 
-    .stApp { background-color: var(--bg-page); }
+    .stApp {
+        background: var(--bg-page);
+        color: var(--text-main);
+    }
+
+    /* Colorful Top Hero Banner */
+    .hero-banner {
+        background: linear-gradient(120deg, #1d4ed8 0%, #4338ca 55%, #0e7490 100%);
+        padding: 18px 22px;
+        border-radius: 16px;
+        color: #ffffff;
+        box-shadow: 0 10px 25px -8px rgba(37, 99, 235, 0.45);
+        margin-bottom: 10px;
+    }
+    .hero-banner h2 {
+        color: #ffffff !important;
+        margin: 0 0 4px 0;
+        font-weight: 800;
+        letter-spacing: -0.2px;
+    }
+
+    /* Colorful Metric Cards */
     .metric-card {
-        background: var(--bg-card); color: var(--text-main);
-        padding: 14px; border-radius: 12px;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.12); border-left: 5px solid #2563eb;
-        text-align: center; margin-bottom: 8px;
-        border-top: 1px solid var(--border-card);
-        border-right: 1px solid var(--border-card);
-        border-bottom: 1px solid var(--border-card);
-    }
-    .metric-card h4 { color: var(--text-sub) !important; margin: 0 0 6px 0; font-size: 15px; }
-    .metric-card h2 { color: var(--text-main); margin: 0; font-size: 28px; }
-
-    .record-card {
-        background: var(--bg-card); color: var(--text-main);
-        padding: 20px; border-radius: 12px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.12); margin-bottom: 10px;
+        background: var(--bg-card);
+        color: var(--text-main);
+        padding: 15px 12px;
+        border-radius: 14px;
+        box-shadow: var(--shadow-soft);
+        text-align: center;
+        margin-bottom: 10px;
         border: 1px solid var(--border-card);
+        border-top: 4px solid #2563eb;
+        transition: transform 0.15s ease;
+    }
+    .metric-card:hover { transform: translateY(-2px); }
+    .metric-card h4 {
+        color: var(--text-muted) !important;
+        margin: 0 0 6px 0;
+        font-size: 13px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+    }
+    .metric-card h2 {
+        margin: 0;
+        font-size: 30px;
+        font-weight: 800;
+    }
+
+    /* Case Tracking Cards */
+    .record-card {
+        background: var(--bg-card);
+        color: var(--text-main);
+        padding: 20px 22px;
+        border-radius: 14px;
+        box-shadow: var(--shadow-soft);
+        margin-bottom: 10px;
+        border: 1px solid var(--border-card);
+        border-left: 5px solid #3b82f6;
     }
     .record-card-overdue {
-        background: var(--bg-overdue); color: var(--text-main);
-        padding: 20px; border-radius: 12px;
-        box-shadow: 0 2px 10px rgba(220,38,38,0.18); margin-bottom: 10px;
-        border: 1.5px solid #f87171;
+        background: var(--bg-overdue);
+        color: var(--text-main);
+        padding: 20px 22px;
+        border-radius: 14px;
+        box-shadow: 0 8px 22px -6px rgba(225, 29, 72, 0.25);
+        margin-bottom: 10px;
+        border: 1px solid rgba(244, 63, 94, 0.45);
+        border-left: 5px solid #e11d48;
     }
     .record-card-noaction {
-        background: var(--bg-noaction); color: var(--text-main);
-        padding: 20px; border-radius: 12px;
-        box-shadow: 0 2px 10px rgba(217,119,6,0.18); margin-bottom: 10px;
-        border: 1.5px solid #fbbf24;
+        background: var(--bg-noaction);
+        color: var(--text-main);
+        padding: 20px 22px;
+        border-radius: 14px;
+        box-shadow: 0 8px 22px -6px rgba(217, 119, 6, 0.22);
+        margin-bottom: 10px;
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        border-left: 5px solid #d97706;
     }
     .record-card h4, .record-card-overdue h4, .record-card-noaction h4 {
         color: var(--text-main) !important;
+        font-weight: 700;
     }
     .record-card code, .record-card-overdue code, .record-card-noaction code {
         background-color: var(--code-bg);
         color: var(--comp-accent);
-        padding: 2px 6px;
-        border-radius: 4px;
+        padding: 2px 7px;
+        border-radius: 6px;
+        font-weight: 600;
     }
-    .rec-comp { color: var(--comp-accent); font-weight: bold; }
-    .rec-det { font-size: 13px; color: var(--text-sub); margin-bottom: 6px; }
+    .rec-comp { color: var(--comp-accent); font-weight: 800; }
+    .rec-det { font-size: 13.5px; color: var(--text-sub); margin-bottom: 6px; }
     .rec-meta { font-size: 12px; color: var(--text-muted); }
 
-    .badge-high { background: #fee2e2; color: #b91c1c; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
-    .badge-med { background: #fef3c7; color: #b45309; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
-    .badge-low { background: #dcfce7; color: #15803d; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
-    .esc-badge { background: #7f1d1d; color: white; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
-    .noact-badge { background: #d97706; color: white; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
+    /* Pills & Badges */
+    .badge-high { background: linear-gradient(135deg, #ef4444, #dc2626); color: #ffffff; padding: 3px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+    .badge-med { background: linear-gradient(135deg, #f59e0b, #d97706); color: #ffffff; padding: 3px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+    .badge-low { background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; padding: 3px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+    .esc-badge { background: linear-gradient(135deg, #991b1b, #7f1d1d); color: #ffffff; padding: 3px 9px; border-radius: 8px; font-size: 11px; font-weight: 700; }
+    .noact-badge { background: linear-gradient(135deg, #ea580c, #c2410c); color: #ffffff; padding: 3px 9px; border-radius: 8px; font-size: 11px; font-weight: 700; }
+
+    /* Pill-style Radio Navigation */
+    div[role="radiogroup"] {
+        background: var(--nav-bg);
+        padding: 6px;
+        border-radius: 14px;
+        border: 1px solid var(--border-card);
+        box-shadow: var(--shadow-soft);
+        gap: 6px;
+    }
+    div[role="radiogroup"] > label {
+        background: transparent !important;
+        border-radius: 10px !important;
+        padding: 6px 14px !important;
+        color: var(--text-sub) !important;
+        font-weight: 600 !important;
+        border: none !important;
+    }
+    div[role="radiogroup"] > label[data-checked="true"] {
+        background: var(--nav-active-bg) !important;
+        color: var(--nav-active-txt) !important;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+    }
+
+    /* Primary Button Polish */
+    button[kind="primary"] {
+        background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%) !important;
+        border: none !important;
+        border-radius: 10px !important;
+        font-weight: 700 !important;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28) !important;
+    }
+
     div[data-testid="manage-app-button"],
     .stAppDeployButton,
     #MainMenu, footer {
@@ -220,8 +319,12 @@ if not st.session_state.authenticated:
     c1, c2, c3 = st.columns([1, 2, 1])
     with c2:
         st.markdown("<br><br>", unsafe_allow_html=True)
-        st.title("🏗️ PMC Digital Control Room")
-        st.caption("CONSTRUCTION, TESTING, COMMISSIONING OF ALL COMPONENTS OF RAJNANDGAON SEWAGE TREATMENT PLAN (15 YRS O&M)")
+        st.markdown("""
+        <div class="hero-banner" style="text-align:center;">
+            <h2>🏗️ PMC Digital Control Room</h2>
+            <div style="font-size:12.5px; opacity:0.92;">RAJNANDGAON SEWAGE TREATMENT PLAN (15 YRS O&M)</div>
+        </div>
+        """, unsafe_allow_html=True)
         
         with st.form("login_form", clear_on_submit=False):
             op_id = st.text_input("ID", placeholder="Apna User ID likhein")
@@ -251,7 +354,6 @@ if not st.session_state.authenticated:
                         else:
                             st.error("Galat Password! Apna personal password dalein.")
 
-        # Zero-overhead focus jump from ID to Password on Enter/Tab
         components.html("""
         <script>
         (function() {
@@ -388,36 +490,41 @@ STATUS_PROGRESS = {
 
 current_role = st.session_state.user_role
 
-# Top Header with Greeting, Role Badge, Adaptive IST Clock, Change Password, Sync & Logout
+# Top Colorful Hero Header with Greeting, Role Badge, Live IST Clock & Action Buttons
 h1, h2, h3, h4 = st.columns([4.1, 0.9, 0.65, 0.75])
 with h1:
-    st.markdown("## 🏗️ Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)")
-    badge_colors = {
-        "Admin": ("#dbeafe", "#1e40af"),
-        "Operator": ("#dcfce7", "#166534"),
-        "Engineer": ("#fef3c7", "#92400e")
-    }
-    bg_c, txt_c = badge_colors.get(current_role, ("#e2e8f0", "#334155"))
-    role_badge_html = f"<span style='background:{bg_c}; color:{txt_c}; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:700;'>{current_role}</span>"
+    role_pill_style = "background:rgba(255,255,255,0.22); color:#ffffff; border:1px solid rgba(255,255,255,0.35); padding:2px 9px; border-radius:999px; font-size:11.5px; font-weight:700;"
+    st.markdown(f"""
+    <div class="hero-banner">
+        <h2>🏗️ Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)</h2>
+    </div>
+    """, unsafe_allow_html=True)
     components.html(f"""
     <style>
         body {{ margin: 0; padding: 0; background: transparent; }}
         .hdr-bar {{
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            color: #334155; font-size: 14.5px; display: flex; flex-wrap: wrap;
-            align-items: center; gap: 10px; padding: 2px 0;
+            color: #1e293b; font-size: 14px; display: flex; flex-wrap: wrap;
+            align-items: center; gap: 10px; padding: 2px 2px;
+        }}
+        .role-chip {{
+            background: #e0e7ff; color: #3730a3; padding: 2px 9px;
+            border-radius: 999px; font-size: 12px; font-weight: 700;
         }}
         .clk-pill {{
-            background: #e2e8f0; color: #0f172a; padding: 3px 10px;
-            border-radius: 6px; font-weight: 600; font-size: 13px;
+            background: #ffffff; color: #0f172a; padding: 3px 11px;
+            border-radius: 8px; font-weight: 600; font-size: 12.5px;
+            border: 1px solid #cbd5e1;
         }}
         @media (prefers-color-scheme: dark) {{
-            .hdr-bar {{ color: #e2e8f0; }}
-            .clk-pill {{ background: #1e293b; color: #f8fafc; border: 1px solid #334155; }}
+            .hdr-bar {{ color: #f3f4f6; }}
+            .role-chip {{ background: #312e81; color: #e0e7ff; }}
+            .clk-pill {{ background: #111827; color: #f9fafb; border: 1px solid #374151; }}
         }}
     </style>
     <div class="hdr-bar">
-        <span>👋 <b>Hello {st.session_state.operator_name} Sir!</b> {role_badge_html}</span>
+        <span>👋 <b>Hello {st.session_state.operator_name} Sir!</b></span>
+        <span class="role-chip">{current_role}</span>
         <span style="color: #94a3b8;">|</span>
         <span id="live-ist-clock" class="clk-pill">Loading IST time...</span>
     </div>
@@ -445,14 +552,17 @@ with h1:
     </script>
     """, height=34)
 with h2:
+    st.markdown("<br>", unsafe_allow_html=True)
     if st.button("🔑 Password", use_container_width=True, help="Apna personal password badlein"):
         st.session_state.show_pwd_box = not st.session_state.show_pwd_box
 with h3:
+    st.markdown("<br>", unsafe_allow_html=True)
     if st.button("🔄 Sync", use_container_width=True, help="Google Sheet se latest data refresh karein"):
         clear_data_cache()
         load_users_cached.clear()
         st.rerun()
 with h4:
+    st.markdown("<br>", unsafe_allow_html=True)
     if st.button("🔒 Logout", use_container_width=True):
         st.session_state.authenticated = False
         st.session_state.operator_name = ""
@@ -563,13 +673,13 @@ if not df_rec.empty:
             df_rec.at[idx, "Is_Overdue"] = False
             df_rec.at[idx, "Is_No_Action"] = False
 
-# Top KPI Cards
+# Top KPI Cards with Vibrant Accents
 k1, k2, k3, k4, k5 = st.columns(5)
-k1.markdown(f"<div class='metric-card'><h4>📄 Total Cases</h4><h2>{total_cnt}</h2></div>", unsafe_allow_html=True)
-k2.markdown(f"<div class='metric-card' style='border-color:#3b82f6;'><h4>⏳ In Progress</h4><h2 style='color:#2563eb;'>{in_progress_cnt}</h2></div>", unsafe_allow_html=True)
-k3.markdown(f"<div class='metric-card' style='border-color:#d97706;'><h4>⚠️ No Action (5d+)</h4><h2 style='color:#d97706;'>{no_action_cnt}</h2></div>", unsafe_allow_html=True)
-k4.markdown(f"<div class='metric-card' style='border-color:#dc2626;'><h4>🚨 Revise Due</h4><h2 style='color:#dc2626;'>{len(overdue_list)}</h2></div>", unsafe_allow_html=True)
-k5.markdown(f"<div class='metric-card' style='border-color:#16a34a;'><h4>✅ Approved</h4><h2 style='color:#16a34a;'>{approved_cnt}</h2></div>", unsafe_allow_html=True)
+k1.markdown(f"<div class='metric-card' style='border-top-color:#4f46e5;'><h4>📄 Total Cases</h4><h2 style='color:#6366f1;'>{total_cnt}</h2></div>", unsafe_allow_html=True)
+k2.markdown(f"<div class='metric-card' style='border-top-color:#0284c7;'><h4>⏳ In Progress</h4><h2 style='color:#0ea5e9;'>{in_progress_cnt}</h2></div>", unsafe_allow_html=True)
+k3.markdown(f"<div class='metric-card' style='border-top-color:#d97706;'><h4>⚠️ No Action (5d+)</h4><h2 style='color:#f59e0b;'>{no_action_cnt}</h2></div>", unsafe_allow_html=True)
+k4.markdown(f"<div class='metric-card' style='border-top-color:#e11d48;'><h4>🚨 Revise Due</h4><h2 style='color:#f43f5e;'>{len(overdue_list)}</h2></div>", unsafe_allow_html=True)
+k5.markdown(f"<div class='metric-card' style='border-top-color:#059669;'><h4>✅ Approved</h4><h2 style='color:#10b981;'>{approved_cnt}</h2></div>", unsafe_allow_html=True)
 
 # Reminder Alert Banner
 if overdue_list:
@@ -675,15 +785,15 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
             noact_html = f"<span class='noact-badge'>⚠️ No Action ({int(row['Days_Elapsed'])}d)</span> " if row["Is_No_Action"] else ""
 
             if row["Status"] == "Approved / Closed":
-                rem_badge = "<span style='color:#16a34a;font-weight:bold;'>✅ Completed / Closed</span>"
+                rem_badge = "<span style='color:#10b981;font-weight:bold;'>✅ Completed / Closed</span>"
             elif row["Status"] == "Rejected":
-                rem_badge = "<span style='color:#dc2626;font-weight:bold;'>❌ Rejected</span>"
+                rem_badge = "<span style='color:#f43f5e;font-weight:bold;'>❌ Rejected</span>"
             elif rem_d == 0:
-                rem_badge = f"<span style='color:#64748b;'>🔕 No Reminder Set ({int(row['Days_Elapsed'])} din se koi update nahi)</span>"
+                rem_badge = f"<span style='color:#94a3b8;'>🔕 No Reminder Set ({int(row['Days_Elapsed'])} din se koi update nahi)</span>"
             elif row["Is_Overdue"]:
-                rem_badge = f"<span style='color:#dc2626;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{rem_d} din — Revise Letter bhejein)</span>"
+                rem_badge = f"<span style='color:#f43f5e;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{rem_d} din — Revise Letter bhejein)</span>"
             else:
-                rem_badge = f"<span style='color:#16a34a;'>⏰ Reminder: {rem_d} din ({int(row['Days_Elapsed'])} din beete)</span>"
+                rem_badge = f"<span style='color:#10b981;'>⏰ Reminder: {rem_d} din ({int(row['Days_Elapsed'])} din beete)</span>"
 
             st.markdown(f"""
             <div class='{card_cls}'>
