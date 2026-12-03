@@ -70,7 +70,26 @@ def connect_gsheet():
 records_ws, history_ws = connect_gsheet()
 
 def load_data():
-    return pd.DataFrame(records_ws.get_all_records()), pd.DataFrame(history_ws.get_all_records())
+    rec_cols = ["ID", "Component", "Category_Dept", "Letter_No", "Subject", "Extra_Details", "Issue_Date", "Reminder_Days", "Reminder_Count", "Status", "Priority", "Last_Action_Date", "Drive_Link", "Updated_By"]
+    hist_cols = ["Record_ID", "Update_Date", "Stage_Title", "Remarks", "Operator_Name"]
+    
+    # Auto-repair headers if sheet is completely blank
+    if not records_ws.row_values(1):
+        records_ws.append_row(rec_cols)
+    if not history_ws.row_values(1):
+        history_ws.append_row(hist_cols)
+
+    df_r = pd.DataFrame(records_ws.get_all_records())
+    df_h = pd.DataFrame(history_ws.get_all_records())
+    
+    for c in rec_cols:
+        if c not in df_r.columns:
+            df_r[c] = ""
+    for c in hist_cols:
+        if c not in df_h.columns:
+            df_h[c] = ""
+            
+    return df_r, df_h
 
 df_rec, df_hist = load_data()
 
@@ -286,7 +305,7 @@ with tab3:
                 "Rejected"
             ])
             u_date = c2.date_input("Action / Letter Date", datetime.now())
-            new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (Days)", min_value=1, max_value=90, value=int(sel_curr["Reminder_Days"]), step=1)
+            new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (Days)", min_value=1, max_value=90, value=int(sel_curr["Reminder_Days"]) if str(sel_curr["Reminder_Days"]).isdigit() else 5, step=1)
 
             rev_letter_no = st.text_input("Naya Revise Letter No (Agar Revise/Reminder letter bhej rahe hain toh likhein):")
             u_rem = st.text_area("Action / Response Details (Kya jawab mila ya revise letter mein kya bheja?) *")
