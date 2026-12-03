@@ -88,12 +88,15 @@ def load_users():
 
 df_users = load_users()
 
-def check_is_admin(uid, role_val):
-    if str(uid).strip().lower() == "admin":
-        return True
-    if str(role_val).strip().lower() == "admin":
-        return True
-    return False
+# Role Normalization: Admin -> Admin | Operator -> Operator | Anything else/blank -> Engineer
+def resolve_user_role(uid, role_val):
+    uid_clean = str(uid).strip().lower()
+    r_clean = str(role_val).strip().lower()
+    if uid_clean == "admin" or r_clean == "admin":
+        return "Admin"
+    if r_clean == "operator":
+        return "Operator"
+    return "Engineer"
 
 # Persistent Individual User Token Helper
 def make_user_token(uid, pwd):
@@ -104,8 +107,8 @@ if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "operator_name" not in st.session_state:
     st.session_state.operator_name = ""
-if "is_admin" not in st.session_state:
-    st.session_state.is_admin = False
+if "user_role" not in st.session_state:
+    st.session_state.user_role = "Engineer"
 if "active_tab" not in st.session_state:
     st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
 if "flash_msg" not in st.session_state:
@@ -124,7 +127,7 @@ if not st.session_state.authenticated:
                 exact_uid = str(u_row["ID"]).strip()
                 st.session_state.authenticated = True
                 st.session_state.operator_name = exact_uid
-                st.session_state.is_admin = check_is_admin(exact_uid, u_row["Role"])
+                st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
 
 # Text-Input ID & Individual Password Login Screen
 if not st.session_state.authenticated:
@@ -153,7 +156,7 @@ if not st.session_state.authenticated:
                         exact_uid = str(u_row["ID"]).strip()
                         st.session_state.authenticated = True
                         st.session_state.operator_name = exact_uid
-                        st.session_state.is_admin = check_is_admin(exact_uid, u_row["Role"])
+                        st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
                         st.query_params["auth"] = make_user_token(exact_uid, stored_pwd)
                         st.query_params["op"] = exact_uid
                         st.rerun()
@@ -267,11 +270,19 @@ STATUS_PROGRESS = {
     "Rejected": 100
 }
 
-# Top Header with Greeting & Live Ticking IST Clock
+current_role = st.session_state.user_role  # "Admin", "Operator", or "Engineer"
+
+# Top Header with Greeting, Role Badge & Live Ticking IST Clock
 h1, h2 = st.columns([5, 1])
 with h1:
     st.markdown("## 🏗️ Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)")
-    role_badge_html = "<span style='background:#dbeafe; color:#1e40af; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:700;'>Admin</span>" if st.session_state.is_admin else ""
+    badge_colors = {
+        "Admin": ("#dbeafe", "#1e40af"),
+        "Operator": ("#dcfce7", "#166534"),
+        "Engineer": ("#fef3c7", "#92400e")
+    }
+    bg_c, txt_c = badge_colors.get(current_role, ("#e2e8f0", "#334155"))
+    role_badge_html = f"<span style='background:{bg_c}; color:{txt_c}; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:700;'>{current_role}</span>"
     components.html(f"""
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #334155; font-size: 14.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; padding: 2px 0;">
         <span>👋 <b>Hello {st.session_state.operator_name} Sir!</b> {role_badge_html}</span>
@@ -305,7 +316,7 @@ with h2:
     if st.button("🔒 Logout", use_container_width=True):
         st.session_state.authenticated = False
         st.session_state.operator_name = ""
-        st.session_state.is_admin = False
+        st.session_state.user_role = "Engineer"
         st.query_params.clear()
         st.rerun()
 
@@ -374,28 +385,42 @@ if overdue_list:
             esc_txt = f"Reminder #{int(r['Rem_Count_Int'])+1} Due"
             st.error(f"**#{r['ID']} [{r['Component']}] {r['Category_Dept']}** — `{r['Letter_No']}` ({r['Subject']}) | **{esc_txt}** • Beete: **{int(r['Days_Elapsed'])}/{int(r['Rem_Days_Int'])} din**")
 
-# Controlled Navigation Bar (Data Correction visible ONLY to Admin)
-TAB_LIST = [
-    "📋 Live Tracking & WhatsApp",
-    "➕ Add Any Detail / Letter",
-    "📨 Update Action / Revise Letter"
-]
-if st.session_state.is_admin:
-    TAB_LIST.append("🛠️ Data Correction")
+# Role-Based Navigation Bar
+# Admin: All 4 tabs | Operator: First 3 tabs | Engineer (default): Only Live Tracking & WhatsApp
+if current_role == "Admin":
+    TAB_LIST = [
+        "📋 Live Tracking & WhatsApp",
+        "➕ Add Any Detail / Letter",
+        "📨 Update Action / Revise Letter",
+        "🛠️ Data Correction"
+    ]
+elif current_role == "Operator":
+    TAB_LIST = [
+        "📋 Live Tracking & WhatsApp",
+        "➕ Add Any Detail / Letter",
+        "📨 Update Action / Revise Letter"
+    ]
+else:
+    TAB_LIST = [
+        "📋 Live Tracking & WhatsApp"
+    ]
 
 if st.session_state.active_tab not in TAB_LIST:
     st.session_state.active_tab = TAB_LIST[0]
 
-selected_tab = st.radio(
-    "Navigation",
-    TAB_LIST,
-    index=TAB_LIST.index(st.session_state.active_tab),
-    horizontal=True,
-    label_visibility="collapsed"
-)
-if selected_tab != st.session_state.active_tab:
-    st.session_state.active_tab = selected_tab
-    st.rerun()
+if len(TAB_LIST) > 1:
+    selected_tab = st.radio(
+        "Navigation",
+        TAB_LIST,
+        index=TAB_LIST.index(st.session_state.active_tab),
+        horizontal=True,
+        label_visibility="collapsed"
+    )
+    if selected_tab != st.session_state.active_tab:
+        st.session_state.active_tab = selected_tab
+        st.rerun()
+else:
+    st.markdown("#### 📋 Live Tracking & WhatsApp *(View-Only Mode)*")
 
 st.markdown("---")
 
@@ -409,10 +434,10 @@ def get_master_list(field_type):
     vals = df_mast[df_mast["Field_Type"].astype(str).str.strip() == field_type]["Custom_Name"].astype(str).str.strip().tolist()
     return [v for v in vals if v and v != "Other"]
 
-# TAB 1: LIVE TRACKING FEED
+# TAB 1: LIVE TRACKING FEED (Accessible to Admin, Operator, and Engineer)
 if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
     if df_rec.empty:
-        st.info("Abhi koi record nahi hai. 'Add Any Detail / Letter' tab se pehla record dalein.")
+        st.info("Abhi koi record nahi hai.")
     else:
         f1, f2, f3 = st.columns([2, 1, 1])
         search_q = f1.text_input("🔍 Search (Road, Railway, Land, Drawing, Letter No):")
@@ -505,8 +530,12 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
             with col_wa:
                 st.link_button("📲 WhatsApp", wa_url, use_container_width=True)
 
-# TAB 2: ADD ANY DETAIL / LETTER
+# TAB 2: ADD ANY DETAIL / LETTER (Admin & Operator only)
 elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
+    if current_role not in ["Admin", "Operator"]:
+        st.error("⛔ Access Denied: Aapko sirf Live Tracking dekhne ki permission hai.")
+        st.stop()
+
     st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
     
     saved_comps = [c for c in get_master_list("Project Component") if c not in BASE_COMPS]
@@ -568,8 +597,12 @@ elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
             st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
             st.rerun()
 
-# TAB 3: UPDATE ACTION OR SEND REVISE LETTER
+# TAB 3: UPDATE ACTION OR SEND REVISE LETTER (Admin & Operator only)
 elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
+    if current_role not in ["Admin", "Operator"]:
+        st.error("⛔ Access Denied: Aapko sirf Live Tracking dekhne ki permission hai.")
+        st.stop()
+
     if df_rec.empty:
         st.info("Update karne ke liye koi record nahi hai.")
     else:
@@ -645,7 +678,7 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
 
 # TAB 4: DATA CORRECTION (Restricted strictly to Admin)
 elif st.session_state.active_tab == "🛠️ Data Correction":
-    if not st.session_state.is_admin:
+    if current_role != "Admin":
         st.error("⛔ Access Denied: Data Correction ka permission sirf Admin ko hai.")
         st.stop()
 
