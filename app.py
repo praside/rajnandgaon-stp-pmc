@@ -199,7 +199,7 @@ with tab1:
     else:
         f1, f2, f3 = st.columns([2, 1, 1])
         search_q = f1.text_input("🔍 Search (Road, Railway, Land, Drawing, Letter No):")
-        comp_options_filter = ["All"] + sorted(df_rec["Component"].astype(str).unique().tolist())
+        comp_options_filter = ["All"] + sorted([x for x in df_rec["Component"].astype(str).unique().tolist() if x.strip()])
         comp_f = f2.selectbox("Component:", comp_options_filter)
         status_f = f3.selectbox("Filter:", ["All", "🚨 Reminder / Revise Due Only", "Pending Only", "Approved / Closed"])
 
@@ -261,60 +261,74 @@ with tab1:
             with col_wa:
                 st.link_button("📲 WhatsApp", wa_url, use_container_width=True)
 
-# TAB 2: ADD ANY DETAIL / LETTER
+# TAB 2: ADD ANY DETAIL / LETTER (With Dynamic "Other" Box & Auto-Saved Dropdown List)
 with tab2:
     st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
-    with st.form("add_form", clear_on_submit=True):
-        c1, c2, c3 = st.columns(3)
-        comp_choice = c1.selectbox("Project Component *", [
-            "15 MLD STP",
-            "26 MLD STP",
-            "Both (15 MLD & 26 MLD STP)",
-            "Sewer Network",
-            "Other (Niche Custom Naam Likhein)"
-        ])
-        cat_choice = c2.selectbox("Category / Department *", [
-            "Road Clearance (PWD / NHAI)",
-            "Railway Crossing Clearance",
-            "Land Encroachment / Acquisition",
-            "RMC (Nagar Nigam)",
-            "GFC Drawing / Design Approval",
-            "Lab Test / QAP Report",
-            "Forest / Environment Clearance",
-            "CSEB (Electricity Shifting)",
-            "Contractor / EIE Correspondence",
-            "Other (Niche Custom Naam Likhein)"
-        ])
-        prio = c3.selectbox("Priority Level", ["High", "Medium", "Normal"])
+    
+    # Build dynamic Component list (Default + Previously saved custom components)
+    base_comps = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
+    saved_comps = [str(x).strip() for x in df_rec["Component"].unique().tolist() if str(x).strip() and str(x).strip() not in base_comps and str(x).strip() != "Other"] if not df_rec.empty else []
+    all_comp_options = base_comps + saved_comps + ["Other"]
 
-        custom_col1, custom_col2 = st.columns(2)
-        custom_comp = custom_col1.text_input("Custom Component Naam (Agar 'Other' chuna hai toh yahan likhein):")
-        custom_cat = custom_col2.text_input("Custom Category / Dept Naam (Agar 'Other' chuna hai toh yahan likhein):")
+    # Build dynamic Category list (Default + Previously saved custom categories)
+    base_cats = [
+        "Road Clearance (PWD / NHAI)",
+        "Railway Crossing Clearance",
+        "Land Encroachment / Acquisition",
+        "RMC (Nagar Nigam)",
+        "GFC Drawing / Design Approval",
+        "Lab Test / QAP Report",
+        "Forest / Environment Clearance",
+        "CSEB (Electricity Shifting)",
+        "Contractor / EIE Correspondence"
+    ]
+    saved_cats = [str(x).strip() for x in df_rec["Category_Dept"].unique().tolist() if str(x).strip() and str(x).strip() not in base_cats and str(x).strip() != "Other"] if not df_rec.empty else []
+    all_cat_options = base_cats + saved_cats + ["Other"]
 
-        c4, c5, c6 = st.columns(3)
-        l_no = c4.text_input("Letter / File / Drawing Reference No *")
-        i_date = c5.date_input("Submission / Issue Date", now_ist().date())
-        rem_days = c6.number_input("Reminder Kitne Din Baad Chahiye? *", min_value=1, max_value=90, value=5, step=1)
+    c1, c2, c3 = st.columns(3)
+    comp_choice = c1.selectbox("Project Component *", all_comp_options, key="add_comp_sel")
+    cat_choice = c2.selectbox("Category / Department *", all_cat_options, key="add_cat_sel")
+    prio = c3.selectbox("Priority Level", ["High", "Medium", "Normal"], key="add_prio_sel")
 
-        subj = st.text_input("File / Subject Ka Naam *")
-        extra_det = st.text_area("Koi Bhi Extra Details (Chainage, Khasra No, Encroachment details, Officer name aadi):")
-        d_link = st.text_input("Google Drive Scanned PDF / Photo Link (Optional)")
+    # Show custom text input ONLY when "Other" is selected
+    custom_comp = ""
+    custom_cat = ""
+    if comp_choice == "Other" or cat_choice == "Other":
+        cc1, cc2 = st.columns(2)
+        if comp_choice == "Other":
+            custom_comp = cc1.text_input("Naya Project Component Naam Likhein *", placeholder="e.g. SPS-1 / Rising Main")
+        if cat_choice == "Other":
+            custom_cat = cc2.text_input("Naya Category / Dept Naam Likhein *", placeholder="e.g. Water Resources Dept")
 
-        if st.form_submit_button("✅ Save Record & Set Reminder", type="primary"):
-            final_comp = custom_comp.strip() if (comp_choice.startswith("Other") and custom_comp.strip()) else comp_choice
-            final_cat = custom_cat.strip() if (cat_choice.startswith("Other") and custom_cat.strip()) else cat_choice
-            if not l_no or not subj:
-                st.error("Letter No aur File/Subject ka naam bharna zaroori hai!")
-            else:
-                new_id = 1 if df_rec.empty else int(df_rec["ID"].max()) + 1
-                curr_time_str = now_ist().strftime("%I:%M %p")
-                d_str_only = i_date.strftime("%Y-%m-%d")
-                d_str_with_time = f"{d_str_only} ({curr_time_str})"
-                
-                records_ws.append_row([new_id, final_comp, final_cat, l_no, subj, extra_det, d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link, st.session_state.operator_name])
-                history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"Submitted with {rem_days}-day reminder. {extra_det}", st.session_state.operator_name])
-                st.success(f"Record #{new_id} save ho gaya! ({d_str_with_time})")
-                st.rerun()
+    c4, c5, c6 = st.columns(3)
+    l_no = c4.text_input("Letter / File / Drawing Reference No *", key="add_lno")
+    i_date = c5.date_input("Submission / Issue Date", now_ist().date(), key="add_idate")
+    rem_days = c6.number_input("Reminder Kitne Din Baad Chahiye? *", min_value=1, max_value=90, value=5, step=1, key="add_rem")
+
+    subj = st.text_input("File / Subject Ka Naam *", key="add_subj")
+    extra_det = st.text_area("Koi Bhi Extra Details (Chainage, Khasra No, Encroachment details, Officer name aadi):", key="add_det")
+    d_link = st.text_input("Google Drive Scanned PDF / Photo Link (Optional)", key="add_link")
+
+    if st.button("✅ Save Record & Set Reminder", type="primary"):
+        final_comp = custom_comp.strip() if comp_choice == "Other" else comp_choice
+        final_cat = custom_cat.strip() if cat_choice == "Other" else cat_choice
+
+        if not final_comp:
+            st.error("Kripya naya Project Component naam likhein!")
+        elif not final_cat:
+            st.error("Kripya naya Category / Dept naam likhein!")
+        elif not l_no.strip() or not subj.strip():
+            st.error("Letter No aur File/Subject ka naam bharna zaroori hai!")
+        else:
+            new_id = 1 if df_rec.empty else int(df_rec["ID"].max()) + 1
+            curr_time_str = now_ist().strftime("%I:%M %p")
+            d_str_only = i_date.strftime("%Y-%m-%d")
+            d_str_with_time = f"{d_str_only} ({curr_time_str})"
+            
+            records_ws.append_row([new_id, final_comp, final_cat, l_no.strip(), subj.strip(), extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
+            history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"Submitted with {rem_days}-day reminder. {extra_det.strip()}", st.session_state.operator_name])
+            st.success(f"Record #{new_id} save ho gaya! '{final_comp}' ab component list mein jud gaya hai.")
+            st.rerun()
 
 # TAB 3: UPDATE ACTION OR SEND REVISE LETTER
 with tab3:
