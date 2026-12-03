@@ -6,7 +6,6 @@ from google.oauth2.service_account import Credentials
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import urllib.parse
-import hashlib
 
 st.set_page_config(page_title="Rajnandgaon STP - PMC Control Room", layout="wide", page_icon="🏗️")
 
@@ -174,7 +173,6 @@ st.markdown("""
     .esc-badge { background: #991b1b; color: #ffffff; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
     .noact-badge { background: #b45309; color: #ffffff; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
 
-    /* Clean Segmented Tab Bar */
     div[role="radiogroup"] {
         background: var(--bg-card);
         padding: 5px;
@@ -267,11 +265,6 @@ def resolve_user_role(uid, role_val):
         return "Operator"
     return "Engineer"
 
-# Persistent Individual User Token Helper
-def make_user_token(uid, pwd):
-    raw = f"{uid.strip().lower()}::{str(pwd).strip()}::{st.secrets.get('APP_PASSWORD', 'pmc_key')}"
-    return hashlib.sha256(raw.encode()).hexdigest()[:16]
-
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "operator_name" not in st.session_state:
@@ -285,20 +278,9 @@ if "flash_msg" not in st.session_state:
 if "show_pwd_box" not in st.session_state:
     st.session_state.show_pwd_box = False
 
-# Restore login session from URL query parameters on refresh
-if not st.session_state.authenticated:
-    q_op = st.query_params.get("op", "").strip()
-    q_auth = st.query_params.get("auth", "").strip()
-    if q_op and q_auth and not df_users.empty:
-        matched = df_users[df_users["ID"].astype(str).str.strip().str.lower() == q_op.lower()]
-        if not matched.empty:
-            u_row = matched.iloc[0]
-            expected_tok = make_user_token(str(u_row["ID"]), str(u_row["Password"]))
-            if q_auth == expected_tok:
-                exact_uid = str(u_row["ID"]).strip()
-                st.session_state.authenticated = True
-                st.session_state.operator_name = exact_uid
-                st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
+# Strip any shared URL login query params so shared links never auto-login another user
+if "op" in st.query_params or "auth" in st.query_params:
+    st.query_params.clear()
 
 # Text-Input ID & Individual Password Login Screen
 if not st.session_state.authenticated:
@@ -334,8 +316,7 @@ if not st.session_state.authenticated:
                             st.session_state.authenticated = True
                             st.session_state.operator_name = exact_uid
                             st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
-                            st.query_params["auth"] = make_user_token(exact_uid, stored_pwd)
-                            st.query_params["op"] = exact_uid
+                            st.query_params.clear()
                             st.rerun()
                         else:
                             st.error("Galat Password! Apna personal password dalein.")
@@ -604,7 +585,6 @@ if st.session_state.show_pwd_box:
                         clean_new_pwd = new_pwd_in.strip()
                         users_ws.update_cell(target_row, pwd_col_idx + 1, clean_new_pwd)
                         load_users_cached.clear()
-                        st.query_params["auth"] = make_user_token(st.session_state.operator_name, clean_new_pwd)
                         st.session_state.show_pwd_box = False
                         st.session_state.flash_msg = f"✅ {st.session_state.operator_name} Sir, aapka naya password Google Sheet mein update ho gaya hai!"
                         st.rerun()
