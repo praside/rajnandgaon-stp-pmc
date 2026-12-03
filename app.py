@@ -728,4 +728,47 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                 else:
                     all_m_rows = master_ws.get_all_values()
                     for r_idx, r_vals in enumerate(all_m_rows[1:], start=2):
-                        if len(r_vals) >= 2 and r_vals[0
+                        if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
+                            master_ws.update_cell(r_idx, 2, clean_new)
+
+                    if sel_type == "Project Component":
+                        for cell in records_ws.findall(sel_old_name, in_column=2):
+                            records_ws.update_cell(cell.row, 2, clean_new)
+                    elif sel_type == "Category / Department":
+                        for cell in records_ws.findall(sel_old_name, in_column=3):
+                            records_ws.update_cell(cell.row, 3, clean_new)
+                    elif sel_type == "Action / Status":
+                        for cell in records_ws.findall(sel_old_name, in_column=10):
+                            records_ws.update_cell(cell.row, 10, clean_new)
+                        for cell in history_ws.findall(sel_old_name, in_column=3):
+                            history_ws.update_cell(cell.row, 3, clean_new)
+                    st.success(f"'{sel_old_name}' ko safaltapurvak '{clean_new}' kar diya gaya hai!")
+                    st.rerun()
+
+        with act_col2:
+            st.markdown("**2. List Se Delete Karein**")
+            st.caption("Delete karne par yeh naam dropdown list se hat jayega (aur jahan use hua hai wahan default value set ho jayegi).")
+            confirm_del = st.checkbox(f"Haan, mujhe '{sel_old_name}' delete karna hai", key="dc_confirm_chk")
+            if st.button("🗑️ Delete Custom Option", use_container_width=True):
+                if not confirm_del:
+                    st.warning("Delete karne se pehle upar checkbox par tick karein!")
+                else:
+                    all_m_rows = master_ws.get_all_values()
+                    for r_idx in range(len(all_m_rows), 1, -1):
+                        r_vals = all_m_rows[r_idx - 1]
+                        if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
+                            master_ws.delete_rows(r_idx)
+
+                    if sel_type == "Project Component":
+                        for cell in records_ws.findall(sel_old_name, in_column=2):
+                            records_ws.update_cell(cell.row, 2, "15 MLD STP")
+                    elif sel_type == "Category / Department":
+                        for cell in records_ws.findall(sel_old_name, in_column=3):
+                            records_ws.update_cell(cell.row, 3, "General")
+                    elif sel_type == "Action / Status":
+                        for cell in records_ws.findall(sel_old_name, in_column=10):
+                            records_ws.update_cell(cell.row, 10, "Submitted / Pending")
+                        for cell in history_ws.findall(sel_old_name, in_column=3):
+                            history_ws.update_cell(cell.row, 3, "Status Updated")
+                    st.success(f"'{sel_old_name}' ko list se delete kar diya gaya hai!")
+                    st.rerun()
