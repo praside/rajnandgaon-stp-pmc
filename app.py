@@ -63,40 +63,41 @@ def connect_gsheet():
     try:
         users_ws = sheet.worksheet("Users")
     except gspread.WorksheetNotFound:
-        users_ws = sheet.add_worksheet(title="Users", rows=100, cols=4)
-        users_ws.append_row(["Username", "Password", "Role"])
+        users_ws = sheet.add_worksheet(title="Users", rows=100, cols=2)
+        users_ws.append_row(["ID", "Password"])
         default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
-        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
+        users_ws.append_row(["Admin", default_admin_pwd])
     return rec_ws, hist_ws, master_ws, users_ws
 
 records_ws, history_ws, master_ws, users_ws = connect_gsheet()
 
 def load_users():
     if not users_ws.row_values(1):
-        users_ws.append_row(["Username", "Password", "Role"])
+        users_ws.append_row(["ID", "Password"])
     df_u = pd.DataFrame(users_ws.get_all_records())
-    if df_u.empty or "Username" not in df_u.columns or "Password" not in df_u.columns:
+    # Support legacy Username column if still present until renamed to ID
+    if "Username" in df_u.columns and "ID" not in df_u.columns:
+        df_u.rename(columns={"Username": "ID"}, inplace=True)
+    if df_u.empty or "ID" not in df_u.columns or "Password" not in df_u.columns:
         default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
-        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
+        users_ws.append_row(["Admin", default_admin_pwd])
         df_u = pd.DataFrame(users_ws.get_all_records())
-    for c in ["Username", "Password", "Role"]:
+    for c in ["ID", "Password"]:
         if c not in df_u.columns:
             df_u[c] = ""
-    return df_u
+    return df_u[["ID", "Password"]]
 
 df_users = load_users()
 
 # Persistent Individual User Token Helper
-def make_user_token(uname, pwd):
-    raw = f"{uname.strip().lower()}::{str(pwd).strip()}::{st.secrets.get('APP_PASSWORD', 'pmc_key')}"
+def make_user_token(uid, pwd):
+    raw = f"{uid.strip().lower()}::{str(pwd).strip()}::{st.secrets.get('APP_PASSWORD', 'pmc_key')}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "operator_name" not in st.session_state:
     st.session_state.operator_name = ""
-if "user_role" not in st.session_state:
-    st.session_state.user_role = "Operator"
 if "active_tab" not in st.session_state:
     st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
 if "flash_msg" not in st.session_state:
@@ -107,16 +108,15 @@ if not st.session_state.authenticated:
     q_op = st.query_params.get("op", "").strip()
     q_auth = st.query_params.get("auth", "").strip()
     if q_op and q_auth and not df_users.empty:
-        matched = df_users[df_users["Username"].astype(str).str.strip().str.lower() == q_op.lower()]
+        matched = df_users[df_users["ID"].astype(str).str.strip().str.lower() == q_op.lower()]
         if not matched.empty:
             u_row = matched.iloc[0]
-            expected_tok = make_user_token(str(u_row["Username"]), str(u_row["Password"]))
+            expected_tok = make_user_token(str(u_row["ID"]), str(u_row["Password"]))
             if q_auth == expected_tok:
                 st.session_state.authenticated = True
-                st.session_state.operator_name = str(u_row["Username"]).strip()
-                st.session_state.user_role = str(u_row["Role"]).strip() or "Operator"
+                st.session_state.operator_name = str(u_row["ID"]).strip()
 
-# Multi-Operator Individual Password Login Screen
+# Text-Input ID & Individual Password Login Screen (No Dropdown)
 if not st.session_state.authenticated:
     c1, c2, c3 = st.columns([1, 2, 1])
     with c2:
@@ -124,27 +124,27 @@ if not st.session_state.authenticated:
         st.title("🏗️ PMC Digital Control Room")
         st.caption("CONSTRUCTION, TESTING, COMMISSIONING OF ALL COMPONENTS OF RAJNANDGAON SEWAGE TREATMENT PLAN (15 YRS O&M)")
         
-        user_list = [str(x).strip() for x in df_users["Username"].tolist() if str(x).strip()]
-        op_name = st.selectbox("Select Operator / Engineer Name:", user_list) if user_list else st.text_input("Operator / Engineer Name:")
-        pwd = st.text_input("Personal Access Password:", type="password")
+        op_id = st.text_input("ID", placeholder="Apna User ID likhein")
+        pwd = st.text_input("Password", type="password", placeholder="Apna Password likhein")
         
         if st.button("Unlock Portal", use_container_width=True, type="primary"):
-            if not op_name or not str(op_name).strip():
-                st.warning("Kripya apna naam chunein!")
+            if not op_id.strip():
+                st.warning("Kripya apna ID likhein!")
+            elif not pwd:
+                st.warning("Kripya Password likhein!")
             else:
-                matched = df_users[df_users["Username"].astype(str).str.strip().str.lower() == str(op_name).strip().lower()]
+                matched = df_users[df_users["ID"].astype(str).str.strip().str.lower() == op_id.strip().lower()]
                 if matched.empty:
-                    st.error("User nahi mila!")
+                    st.error("Galat ID! Kripya sahi User ID dalein.")
                 else:
                     u_row = matched.iloc[0]
                     stored_pwd = str(u_row["Password"]).strip()
                     if pwd == stored_pwd:
-                        exact_uname = str(u_row["Username"]).strip()
+                        exact_uid = str(u_row["ID"]).strip()
                         st.session_state.authenticated = True
-                        st.session_state.operator_name = exact_uname
-                        st.session_state.user_role = str(u_row["Role"]).strip() or "Operator"
-                        st.query_params["auth"] = make_user_token(exact_uname, stored_pwd)
-                        st.query_params["op"] = exact_uname
+                        st.session_state.operator_name = exact_uid
+                        st.query_params["auth"] = make_user_token(exact_uid, stored_pwd)
+                        st.query_params["op"] = exact_uid
                         st.rerun()
                     else:
                         st.error("Galat Password! Apna personal password dalein.")
@@ -728,47 +728,4 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                 else:
                     all_m_rows = master_ws.get_all_values()
                     for r_idx, r_vals in enumerate(all_m_rows[1:], start=2):
-                        if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
-                            master_ws.update_cell(r_idx, 2, clean_new)
-
-                    if sel_type == "Project Component":
-                        for cell in records_ws.findall(sel_old_name, in_column=2):
-                            records_ws.update_cell(cell.row, 2, clean_new)
-                    elif sel_type == "Category / Department":
-                        for cell in records_ws.findall(sel_old_name, in_column=3):
-                            records_ws.update_cell(cell.row, 3, clean_new)
-                    elif sel_type == "Action / Status":
-                        for cell in records_ws.findall(sel_old_name, in_column=10):
-                            records_ws.update_cell(cell.row, 10, clean_new)
-                        for cell in history_ws.findall(sel_old_name, in_column=3):
-                            history_ws.update_cell(cell.row, 3, clean_new)
-                    st.success(f"'{sel_old_name}' ko safaltapurvak '{clean_new}' kar diya gaya hai!")
-                    st.rerun()
-
-        with act_col2:
-            st.markdown("**2. List Se Delete Karein**")
-            st.caption("Delete karne par yeh naam dropdown list se hat jayega (aur jahan use hua hai wahan default value set ho jayegi).")
-            confirm_del = st.checkbox(f"Haan, mujhe '{sel_old_name}' delete karna hai", key="dc_confirm_chk")
-            if st.button("🗑️ Delete Custom Option", use_container_width=True):
-                if not confirm_del:
-                    st.warning("Delete karne se pehle upar checkbox par tick karein!")
-                else:
-                    all_m_rows = master_ws.get_all_values()
-                    for r_idx in range(len(all_m_rows), 1, -1):
-                        r_vals = all_m_rows[r_idx - 1]
-                        if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
-                            master_ws.delete_rows(r_idx)
-
-                    if sel_type == "Project Component":
-                        for cell in records_ws.findall(sel_old_name, in_column=2):
-                            records_ws.update_cell(cell.row, 2, "15 MLD STP")
-                    elif sel_type == "Category / Department":
-                        for cell in records_ws.findall(sel_old_name, in_column=3):
-                            records_ws.update_cell(cell.row, 3, "General")
-                    elif sel_type == "Action / Status":
-                        for cell in records_ws.findall(sel_old_name, in_column=10):
-                            records_ws.update_cell(cell.row, 10, "Submitted / Pending")
-                        for cell in history_ws.findall(sel_old_name, in_column=3):
-                            history_ws.update_cell(cell.row, 3, "Status Updated")
-                    st.success(f"'{sel_old_name}' ko list se delete kar diya gaya hai!")
-                    st.rerun()
+                        if len(r_vals) >= 2 and r_vals[0
