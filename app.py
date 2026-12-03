@@ -45,11 +45,14 @@ def verify_session_id(sid, df_u):
     matched = df_u[df_u["ID"].astype(str).str.strip().str.lower() == rec["uid"].lower()]
     if matched.empty:
         return None
-    stored_pwd = str(matched.iloc[0]["Password"]).strip()
+    u_row = matched.iloc[0]
+    if str(u_row.get("Status", "Active")).strip().lower() == "inactive":
+        return None
+    stored_pwd = str(u_row["Password"]).strip()
     if _pwd_digest(stored_pwd) != rec["pwd_hash"]:
         return None
-    exact_uid = str(matched.iloc[0]["ID"]).strip()
-    return exact_uid, resolve_user_role(exact_uid, matched.iloc[0]["Role"])
+    exact_uid = str(u_row["ID"]).strip()
+    return exact_uid, resolve_user_role(exact_uid, u_row["Role"])
 
 def drop_session_id(sid):
     if sid and sid in SESSION_STORE["sessions"]:
@@ -214,6 +217,9 @@ st.markdown("""
     .badge-low { background: #dcfce7; color: #15803d; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }
     .esc-badge { background: #991b1b; color: #ffffff; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
     .noact-badge { background: #b45309; color: #ffffff; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+    .tgt-ok-badge { background: #dbeafe; color: #1e40af; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+    .tgt-warn-badge { background: #fef3c7; color: #92400e; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+    .tgt-late-badge { background: #dc2626; color: #ffffff; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
 
     div[role="radiogroup"] {
         background: var(--bg-card);
@@ -260,22 +266,41 @@ def connect_gsheet():
     try:
         users_ws = sheet.worksheet("Users")
     except gspread.WorksheetNotFound:
-        users_ws = sheet.add_worksheet(title="Users", rows=100, cols=3)
-        users_ws.append_row(["ID", "Password", "Role"])
+        users_ws = sheet.add_worksheet(title="Users", rows=100, cols=4)
+        users_ws.append_row(["ID", "Password", "Role", "Status"])
         default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
-        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
+        users_ws.append_row(["Admin", default_admin_pwd, "Admin", "Active"])
     return rec_ws, hist_ws, master_ws, users_ws
 
 records_ws, history_ws, master_ws, users_ws = connect_gsheet()
+
+# Ensure optional schema columns exist safely in Google Sheets without disturbing existing rows
+def ensure_sheet_headers(ws, required_cols):
+    try:
+        headers = ws.row_values(1)
+        if not headers:
+            ws.append_row(required_cols)
+            return required_cols
+        clean_headers = [h.strip() for h in headers]
+        missing = [c for c in required_cols if c not in clean_headers]
+        if missing:
+            if ws.col_count < len(clean_headers) + len(missing):
+                ws.resize(cols=len(clean_headers) + len(missing))
+            for idx, col_name in enumerate(missing, start=len(clean_headers) + 1):
+                ws.update_cell(1, idx, col_name)
+                clean_headers.append(col_name)
+        return clean_headers
+    except Exception:
+        return required_cols
 
 # Cached Users Loader
 @st.cache_data(ttl=60, show_spinner=False)
 def load_users_cached():
     raw_vals = users_ws.get_all_values()
     if not raw_vals:
-        users_ws.append_row(["ID", "Password", "Role"])
+        users_ws.append_row(["ID", "Password", "Role", "Status"])
         default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
-        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
+        users_ws.append_row(["Admin", default_admin_pwd, "Admin", "Active"])
         raw_vals = users_ws.get_all_values()
 
     headers = [h.strip() for h in raw_vals[0]]
@@ -285,15 +310,16 @@ def load_users_cached():
     rows = raw_vals[1:]
     if not rows:
         default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
-        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
-        rows = [["Admin", default_admin_pwd, "Admin"]]
+        users_ws.append_row(["Admin", default_admin_pwd, "Admin", "Active"])
+        rows = [["Admin", default_admin_pwd, "Admin", "Active"]]
 
     padded_rows = [r + [""] * (len(headers) - len(r)) for r in rows]
     df_u = pd.DataFrame(padded_rows, columns=headers)
-    for c in ["ID", "Password", "Role"]:
+    for c in ["ID", "Password", "Role", "Status"]:
         if c not in df_u.columns:
-            df_u[c] = ""
-    return df_u[["ID", "Password", "Role"]]
+            df_u[c] = "Active" if c == "Status" else ""
+    df_u["Status"] = df_u["Status"].apply(lambda x: "Inactive" if str(x).strip().lower() == "inactive" else "Active")
+    return df_u[["ID", "Password", "Role", "Status"]]
 
 df_users = load_users_cached()
 
@@ -338,6 +364,13 @@ else:
             st.session_state.operator_name, st.session_state.user_role = verified
             if st.query_params.get("sid") != st.session_state.active_sid:
                 st.query_params["sid"] = st.session_state.active_sid
+        else:
+            drop_session_id(st.session_state.active_sid)
+            st.session_state.authenticated = False
+            st.session_state.operator_name = ""
+            st.session_state.user_role = "Engineer"
+            st.session_state.active_sid = ""
+            st.query_params.clear()
 
 # Text-Input ID & Individual Password Login Screen
 if not st.session_state.authenticated:
@@ -367,18 +400,21 @@ if not st.session_state.authenticated:
                         st.error("Galat ID! Kripya sahi User ID dalein.")
                     else:
                         u_row = matched.iloc[0]
-                        stored_pwd = str(u_row["Password"]).strip()
-                        if pwd == stored_pwd:
-                            exact_uid = str(u_row["ID"]).strip()
-                            sid = create_session_id(exact_uid, stored_pwd)
-                            st.session_state.authenticated = True
-                            st.session_state.operator_name = exact_uid
-                            st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
-                            st.session_state.active_sid = sid
-                            st.query_params["sid"] = sid
-                            st.rerun()
+                        if str(u_row.get("Status", "Active")).strip().lower() == "inactive":
+                            st.error("⛔ Aapka account Inactive (Deactivated) hai. Kripya Admin se sampark karein.")
                         else:
-                            st.error("Galat Password! Apna personal password dalein.")
+                            stored_pwd = str(u_row["Password"]).strip()
+                            if pwd == stored_pwd:
+                                exact_uid = str(u_row["ID"]).strip()
+                                sid = create_session_id(exact_uid, stored_pwd)
+                                st.session_state.authenticated = True
+                                st.session_state.operator_name = exact_uid
+                                st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
+                                st.session_state.active_sid = sid
+                                st.query_params["sid"] = sid
+                                st.rerun()
+                            else:
+                                st.error("Galat Password! Apna personal password dalein.")
 
         components.html("""
         <script>
@@ -418,6 +454,10 @@ IGNORED_STAGES = {
     "Other"
 }
 
+REC_COLS = ["ID", "Component", "Category_Dept", "Letter_No", "Subject", "Extra_Details", "Issue_Date", "Reminder_Days", "Reminder_Count", "Status", "Priority", "Last_Action_Date", "Drive_Link", "Updated_By", "Target_Date"]
+HIST_COLS = ["Record_ID", "Update_Date", "Stage_Title", "Remarks", "Operator_Name"]
+MAST_COLS = ["Field_Type", "Custom_Name", "Created_By", "Created_On"]
+
 def _parse_sheet_values(raw_vals, expected_cols, ws):
     if not raw_vals:
         ws.append_row(expected_cols)
@@ -436,13 +476,9 @@ def _parse_sheet_values(raw_vals, expected_cols, ws):
 
 @st.cache_data(ttl=20, show_spinner=False)
 def load_all_sheets_cached():
-    rec_cols = ["ID", "Component", "Category_Dept", "Letter_No", "Subject", "Extra_Details", "Issue_Date", "Reminder_Days", "Reminder_Count", "Status", "Priority", "Last_Action_Date", "Drive_Link", "Updated_By"]
-    hist_cols = ["Record_ID", "Update_Date", "Stage_Title", "Remarks", "Operator_Name"]
-    mast_cols = ["Field_Type", "Custom_Name", "Created_By", "Created_On"]
-
-    df_r = _parse_sheet_values(records_ws.get_all_values(), rec_cols, records_ws)
-    df_h = _parse_sheet_values(history_ws.get_all_values(), hist_cols, history_ws)
-    df_m = _parse_sheet_values(master_ws.get_all_values(), mast_cols, master_ws)
+    df_r = _parse_sheet_values(records_ws.get_all_values(), REC_COLS, records_ws)
+    df_h = _parse_sheet_values(history_ws.get_all_values(), HIST_COLS, history_ws)
+    df_m = _parse_sheet_values(master_ws.get_all_values(), MAST_COLS, master_ws)
 
     if not df_r.empty and "ID" in df_r.columns:
         df_r["ID"] = pd.to_numeric(df_r["ID"], errors="coerce").fillna(0).astype(int)
@@ -465,6 +501,7 @@ if not df_rec.empty:
     df_rec["Days_Elapsed"] = 0
     df_rec["Is_Overdue"] = False
     df_rec["Is_No_Action"] = False
+    df_rec["Target_Badge_HTML"] = ""
 
 def register_custom_master(field_type, custom_name, creator, created_on):
     clean_val = str(custom_name).strip()
@@ -487,6 +524,8 @@ def register_custom_master(field_type, custom_name, creator, created_on):
 # Run one-time backfill only once per session
 if "backfill_done" not in st.session_state:
     st.session_state.backfill_done = True
+    ensure_sheet_headers(records_ws, REC_COLS)
+    ensure_sheet_headers(users_ws, ["ID", "Password", "Role", "Status"])
     if not df_rec.empty:
         existing_pairs = set()
         if not df_mast.empty:
@@ -525,6 +564,7 @@ if "backfill_done" not in st.session_state:
                 df_rec["Days_Elapsed"] = 0
                 df_rec["Is_Overdue"] = False
                 df_rec["Is_No_Action"] = False
+                df_rec["Target_Badge_HTML"] = ""
 
 STATUS_PROGRESS = {
     "Submitted / Pending": 20,
@@ -645,7 +685,7 @@ if st.session_state.show_pwd_box:
                     st.warning("Password kam se kam 3 characters ka rakhein.")
                 else:
                     all_u_rows = users_ws.get_all_values()
-                    headers_u = [h.strip() for h in all_u_rows[0]] if all_u_rows else ["ID", "Password", "Role"]
+                    headers_u = [h.strip() for h in all_u_rows[0]] if all_u_rows else ["ID", "Password", "Role", "Status"]
                     id_col_idx = headers_u.index("ID") if "ID" in headers_u else (headers_u.index("Username") if "Username" in headers_u else 0)
                     pwd_col_idx = headers_u.index("Password") if "Password" in headers_u else 1
 
@@ -673,7 +713,7 @@ if st.session_state.show_pwd_box:
                         st.session_state.flash_msg = f"✅ {st.session_state.operator_name} Sir, aapka naya password Google Sheet mein update ho gaya hai!"
                         st.rerun()
 
-# Calculate Reminders, In Progress (<5 days) vs No Action (5+ days)
+# Calculate Reminders, Target Completion Countdown, In Progress (<5 days) vs No Action (5+ days)
 total_cnt = len(df_rec)
 in_progress_cnt = 0
 no_action_cnt = 0
@@ -682,6 +722,7 @@ overdue_list = []
 
 if not df_rec.empty:
     today_naive = now_ist().replace(tzinfo=None)
+    today_date_only = today_naive.date()
     for idx, row in df_rec.iterrows():
         raw_rem = str(row.get("Reminder_Days", "")).strip()
         rem_days = int(raw_rem) if raw_rem.isdigit() else 5
@@ -691,6 +732,26 @@ if not df_rec.empty:
         df_rec.at[idx, "Rem_Count_Int"] = rem_cnt
 
         status_val = str(row.get("Status", "")).strip()
+        tgt_raw = str(row.get("Target_Date", "")).strip()[:10]
+        tgt_badge_html = ""
+        if tgt_raw:
+            try:
+                tgt_dt = datetime.strptime(tgt_raw, "%Y-%m-%d").date()
+                delta_days = (tgt_dt - today_date_only).days
+                if status_val in ["Approved / Closed", "Rejected"]:
+                    tgt_badge_html = f"<span class='tgt-ok-badge'>🎯 Target: {tgt_raw}</span> "
+                elif delta_days > 1:
+                    tgt_badge_html = f"<span class='tgt-ok-badge'>🎯 Target: {tgt_raw} ({delta_days} days left)</span> "
+                elif delta_days == 1:
+                    tgt_badge_html = f"<span class='tgt-warn-badge'>🎯 Target: {tgt_raw} (1 day left)</span> "
+                elif delta_days == 0:
+                    tgt_badge_html = f"<span class='tgt-warn-badge'>🎯 Target Due Today ({tgt_raw})</span> "
+                else:
+                    tgt_badge_html = f"<span class='tgt-late-badge'>⏰ Overdue by {abs(delta_days)} day{'s' if abs(delta_days) > 1 else ''} ({tgt_raw})</span> "
+            except Exception:
+                tgt_badge_html = ""
+        df_rec.at[idx, "Target_Badge_HTML"] = tgt_badge_html
+
         if status_val == "Approved / Closed":
             approved_cnt += 1
             df_rec.at[idx, "Days_Elapsed"] = 0
@@ -755,7 +816,8 @@ if current_role == "Admin":
         "📋 Live Tracking & WhatsApp",
         "➕ Add Any Detail / Letter",
         "📨 Update Action / Revise Letter",
-        "🛠️ Data Correction"
+        "🛠️ Data Correction",
+        "👥 User Management"
     ]
 elif current_role == "Operator":
     TAB_LIST = [
@@ -842,6 +904,7 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
             rem_cnt = int(row.get("Rem_Count_Int", 0))
             rem_d = int(row.get("Rem_Days_Int", 5))
             days_el = int(row.get("Days_Elapsed", 0))
+            tgt_html = str(row.get("Target_Badge_HTML", ""))
 
             esc_html = f"<span class='esc-badge'>Escalation: Reminder #{rem_cnt} Sent</span> " if rem_cnt > 0 else ""
             noact_html = f"<span class='noact-badge'>⚠️ No Action ({days_el}d)</span> " if row.get("Is_No_Action", False) else ""
@@ -861,7 +924,7 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
             <div class='{card_cls}'>
                 <div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;'>
                     <span><b>#{row['ID']}</b> &nbsp;|&nbsp; <span class='rec-comp'>{row['Component']}</span> &nbsp;•&nbsp; <b>{row['Category_Dept']}</b> &nbsp;•&nbsp; Ref: <code>{row['Letter_No'] or 'N/A'}</code></span>
-                    <div>{noact_html}{esc_html}<span class='{prio_cls}'>{row['Priority']}</span></div>
+                    <div>{tgt_html}{noact_html}{esc_html}<span class='{prio_cls}'>{row['Priority']}</span></div>
                 </div>
                 <h4 style='margin:8px 0 5px 0;'>{row['Subject'] or 'General Record'}</h4>
                 <div class='rec-det'><b>Details / Location:</b> {row['Extra_Details'] or 'N/A'}</div>
@@ -871,11 +934,13 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
             """, unsafe_allow_html=True)
             st.progress(prog / 100)
 
+            tgt_line = f"*Target Date:* {row['Target_Date']}\n" if str(row.get("Target_Date", "")).strip() else ""
             wa_msg = (f"*Rajnandgaon STP PMC Update*\n"
                       f"*Component:* {row['Component']}\n"
                       f"*Dept:* {row['Category_Dept']}\n"
                       f"*Letter No:* {row['Letter_No'] or 'N/A'}\n"
                       f"*Subject:* {row['Subject'] or 'General Record'}\n"
+                      f"{tgt_line}"
                       f"*Current Status:* {row['Status']} (Last Update: {row['Last_Action_Date']})\n"
                       f"*Details:* {row['Extra_Details']}")
             wa_url = f"https://wa.me/?text={urllib.parse.quote(wa_msg)}"
@@ -924,11 +989,12 @@ elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
             if cat_choice == "Other":
                 custom_cat = cc2.text_input("Naya Category / Department Naam Likhein *", placeholder="e.g. NHAI / Railway / Land Clearance")
 
-        c4, c5, c6 = st.columns(3)
+        c4, c5, c6, c7 = st.columns(4)
         today_date = now_ist().date()
         l_no = c4.text_input("Letter / File / Drawing Reference No", key="add_lno")
         i_date = c5.date_input("Submission / Issue Date", value=today_date, max_value=today_date, key="add_idate")
-        rem_days = c6.number_input("Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=5, step=1, key="add_rem")
+        t_date = c6.date_input("Target / Expected Approval Date (Optional)", value=None, min_value=today_date, key="add_tdate")
+        rem_days = c7.number_input("Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=5, step=1, key="add_rem")
 
         subj = st.text_input("File / Subject Ka Naam", key="add_subj")
         extra_det = st.text_area("Koi Bhi Extra Details (Chainage, Khasra No, Encroachment details, Officer name aadi):", key="add_det")
@@ -943,21 +1009,24 @@ elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
             elif not final_cat:
                 st.error("Kripya naya Category / Department naam likhein!")
             else:
+                ensure_sheet_headers(records_ws, REC_COLS)
                 new_id = 1 if df_rec.empty else int(df_rec["ID"].max()) + 1
                 curr_time_str = now_ist().strftime("%I:%M %p")
                 d_str_only = i_date.strftime("%Y-%m-%d")
+                t_str_only = t_date.strftime("%Y-%m-%d") if t_date else ""
                 d_str_with_time = f"{d_str_only} ({curr_time_str})"
                 final_lno = l_no.strip() if l_no.strip() else "N/A"
                 final_subj = subj.strip() if subj.strip() else f"{final_cat} - Entry #{new_id}"
                 rem_note = "No reminder set." if int(rem_days) == 0 else f"Submitted with {rem_days}-day reminder."
+                tgt_note = f" Target Date: {t_str_only}." if t_str_only else ""
 
                 if comp_choice == "Other":
                     register_custom_master("Project Component", final_comp, st.session_state.operator_name, d_str_with_time)
                 if cat_choice == "Other":
                     register_custom_master("Category / Department", final_cat, st.session_state.operator_name, d_str_with_time)
 
-                records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
-                history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"{rem_note} {extra_det.strip()}".strip(), st.session_state.operator_name])
+                records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name, t_str_only])
+                history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"{rem_note}{tgt_note} {extra_det.strip()}".strip(), st.session_state.operator_name])
 
                 clear_data_cache()
                 st.session_state.flash_msg = f"✅ Record #{new_id} ({final_subj}) successfully save ho gaya!"
@@ -981,7 +1050,15 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
             sel_curr = df_rec[df_rec["ID"] == upd_id].iloc[0]
             curr_rem_cnt = int(sel_curr.get("Rem_Count_Int", 0))
             curr_rem_days = int(sel_curr.get("Rem_Days_Int", 5))
-            st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent Till Date: **{curr_rem_cnt}**")
+            curr_tgt_raw = str(sel_curr.get("Target_Date", "")).strip()[:10]
+            curr_tgt_dt = None
+            if curr_tgt_raw:
+                try:
+                    curr_tgt_dt = datetime.strptime(curr_tgt_raw, "%Y-%m-%d").date()
+                except Exception:
+                    curr_tgt_dt = None
+
+            st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent: **{curr_rem_cnt}** | Target Date: **{curr_tgt_raw or 'Not Set'}**")
 
             base_actions = [
                 "Revise / Reminder Letter Sent (Action nahi hone par)",
@@ -991,14 +1068,15 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
             saved_actions = get_master_list("Action / Status")
             all_action_options = base_actions + saved_actions + ["Other"]
 
-            c1, c2, c3 = st.columns(3)
+            c1, c2, c3, c4 = st.columns(4)
             today_date = now_ist().date()
             action_type = c1.selectbox("Kya Action Lena Hai? *", all_action_options, key="upd_action_sel")
             u_date = c2.date_input("Action / Letter Date", value=today_date, max_value=today_date, key="upd_date_sel")
+            upd_tgt_date = c3.date_input("Target / Expected Date", value=curr_tgt_dt, key="upd_tgt_date_sel")
 
             is_closed = ("Approved / Closed" in action_type) or (action_type == "Rejected")
             if not is_closed:
-                new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=curr_rem_days, step=1, key="upd_rem_days")
+                new_rem_days = c4.number_input("Agla Reminder (Din)", min_value=0, max_value=90, value=curr_rem_days, step=1, key="upd_rem_days")
             else:
                 new_rem_days = 0
 
@@ -1015,8 +1093,10 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 elif not u_rem.strip():
                     st.error("Details likhna zaroori hai!")
                 else:
+                    ensure_sheet_headers(records_ws, REC_COLS)
                     curr_time_str = now_ist().strftime("%I:%M %p")
                     d_str_with_time = f"{u_date.strftime('%Y-%m-%d')} ({curr_time_str})"
+                    new_tgt_str = upd_tgt_date.strftime("%Y-%m-%d") if upd_tgt_date else ""
 
                     cell = records_ws.find(str(upd_id), in_column=1)
                     is_revise = "Revise" in action_type
@@ -1032,14 +1112,15 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                     else:
                         clean_status = action_type.split(" (")[0]
 
-                    records_ws.update(f"H{cell.row}:N{cell.row}", [[
+                    records_ws.update(f"H{cell.row}:O{cell.row}", [[
                         int(new_rem_days),
                         int(new_rem_cnt),
                         clean_status,
                         sel_curr["Priority"],
                         d_str_with_time,
                         sel_curr["Drive_Link"],
-                        st.session_state.operator_name
+                        st.session_state.operator_name,
+                        new_tgt_str
                     ]])
 
                     stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no.strip()})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
@@ -1050,16 +1131,113 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                     st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
                     st.rerun()
 
-# TAB 4: DATA CORRECTION (Restricted strictly to Admin)
+# TAB 4: DATA CORRECTION (Edit/Delete Wrong Entry + Custom Options Management — Admin Only)
 elif st.session_state.active_tab == "🛠️ Data Correction":
     if current_role != "Admin":
         st.error("⛔ Access Denied: Data Correction ka permission sirf Admin ko hai.")
         st.stop()
 
-    st.markdown("#### 🛠️ Custom Saved Options Management (Create • Rename • Delete)")
-    st.caption("Yahan aap 'Other' ke sabhi custom Component, Category/Department, aur Action/Status ko naya bana (Create), Rename, ya Delete kar sakte hain.")
+    st.markdown("#### 🛠️ Admin Data Correction (Record Edit/Delete & Custom Lists)")
 
-    with st.expander("➕ Naya Custom Option Create Karein (Project Component / Category / Action)", expanded=True):
+    # Section A: Edit / Delete Any Wrong Case Record
+    with st.expander("📝 Wrong Entry Edit Ya Delete Karein (Letter No, Date, Target Date, Drive Link, Details)", expanded=True):
+        if df_rec.empty:
+            st.info("Abhi koi record maujood nahi hai.")
+        else:
+            edit_id = st.selectbox(
+                "Edit / Delete Karne Ke Liye Record Chunein:",
+                df_rec["ID"].tolist(),
+                format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Component'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}",
+                key="admin_edit_rec_sel"
+            )
+            rec_row = df_rec[df_rec["ID"] == edit_id].iloc[0]
+
+            all_comps_edit = sorted(list(set(BASE_COMPS + get_master_list("Project Component") + [str(rec_row["Component"]).strip()])))
+            all_cats_edit = sorted(list(set(get_master_list("Category / Department") + [str(rec_row["Category_Dept"]).strip()])))
+            all_cats_edit = [c for c in all_cats_edit if c]
+
+            try:
+                iss_dt_val = datetime.strptime(str(rec_row["Issue_Date"]).strip()[:10], "%Y-%m-%d").date()
+            except Exception:
+                iss_dt_val = now_ist().date()
+
+            tgt_dt_val = None
+            raw_tgt_edit = str(rec_row.get("Target_Date", "")).strip()[:10]
+            if raw_tgt_edit:
+                try:
+                    tgt_dt_val = datetime.strptime(raw_tgt_edit, "%Y-%m-%d").date()
+                except Exception:
+                    tgt_dt_val = None
+
+            with st.form("admin_edit_record_form"):
+                ec1, ec2, ec3 = st.columns(3)
+                e_comp = ec1.selectbox("Project Component", all_comps_edit, index=all_comps_edit.index(str(rec_row["Component"]).strip()))
+                e_cat = ec2.selectbox("Category / Department", all_cats_edit, index=all_cats_edit.index(str(rec_row["Category_Dept"]).strip()))
+                prio_opts = ["High", "Medium", "Normal"]
+                curr_p = str(rec_row["Priority"]).strip() if str(rec_row["Priority"]).strip() in prio_opts else "Normal"
+                e_prio = ec3.selectbox("Priority", prio_opts, index=prio_opts.index(curr_p))
+
+                ec4, ec5, ec6, ec7 = st.columns(4)
+                e_lno = ec4.text_input("Letter / Ref No", value=str(rec_row["Letter_No"]))
+                e_idate = ec5.date_input("Issue Date", value=iss_dt_val)
+                e_tdate = ec6.date_input("Target Completion Date", value=tgt_dt_val)
+                e_rem = ec7.number_input("Reminder Days", min_value=0, max_value=90, value=int(rec_row.get("Rem_Days_Int", 5)), step=1)
+
+                e_subj = st.text_input("Subject", value=str(rec_row["Subject"]))
+                e_link = st.text_input("Google Drive Link", value=str(rec_row["Drive_Link"]))
+                e_det = st.text_area("Extra Details / Location", value=str(rec_row["Extra_Details"]))
+
+                save_edit_btn = st.form_submit_button("💾 Save Record Corrections", type="primary")
+                if save_edit_btn:
+                    ensure_sheet_headers(records_ws, REC_COLS)
+                    target_cell = records_ws.find(str(edit_id), in_column=1)
+                    if target_cell:
+                        curr_ts = now_ist().strftime("%Y-%m-%d (%I:%M %p)")
+                        clean_lno = e_lno.strip() if e_lno.strip() else "N/A"
+                        clean_subj = e_subj.strip() if e_subj.strip() else f"{e_cat} - Entry #{edit_id}"
+                        clean_tdate = e_tdate.strftime("%Y-%m-%d") if e_tdate else ""
+                        records_ws.update(f"B{target_cell.row}:O{target_cell.row}", [[
+                            e_comp,
+                            e_cat,
+                            clean_lno,
+                            clean_subj,
+                            e_det.strip(),
+                            e_idate.strftime("%Y-%m-%d"),
+                            int(e_rem),
+                            int(rec_row.get("Rem_Count_Int", 0)),
+                            str(rec_row["Status"]),
+                            e_prio,
+                            str(rec_row["Last_Action_Date"]),
+                            e_link.strip(),
+                            st.session_state.operator_name,
+                            clean_tdate
+                        ]])
+                        history_ws.append_row([edit_id, curr_ts, "Admin Record Correction", f"Record details corrected by {st.session_state.operator_name}.", st.session_state.operator_name])
+                        clear_data_cache()
+                        st.success(f"✅ Record #{edit_id} successfully update ho gaya hai!")
+                        st.rerun()
+
+            st.markdown("##### 🗑️ Galat Record Permanently Delete Karein")
+            del_rec_chk = st.checkbox(f"Haan, mujhe Record #{edit_id} ('{rec_row['Subject']}') aur uski history delete karni hai", key="admin_del_rec_chk")
+            if st.button("🗑️ Delete Selected Record", key="admin_del_rec_btn"):
+                if not del_rec_chk:
+                    st.warning("Delete karne se pehle upar confirmation checkbox par tick karein!")
+                else:
+                    rec_cell = records_ws.find(str(edit_id), in_column=1)
+                    if rec_cell:
+                        records_ws.delete_rows(rec_cell.row)
+                    all_h = history_ws.get_all_values()
+                    for hr_idx in range(len(all_h), 1, -1):
+                        if all_h[hr_idx - 1] and str(all_h[hr_idx - 1][0]).strip() == str(edit_id):
+                            history_ws.delete_rows(hr_idx)
+                    clear_data_cache()
+                    st.success(f"🗑️ Record #{edit_id} aur uski timeline permanently delete kar di gayi hai!")
+                    st.rerun()
+
+    st.markdown("---")
+
+    # Section B: Custom Saved Dropdown Options Management
+    with st.expander("⚙️ Custom Saved Dropdown Options (Create • Rename • Delete)", expanded=False):
         cr1, cr2, cr3 = st.columns([2, 3, 1])
         new_field_type = cr1.selectbox(
             "Field Type Chunein:",
@@ -1085,48 +1263,45 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                 else:
                     st.warning(f"'{clean_create}' pehle se **{new_field_type}** list mein maujood hai!")
 
-    custom_items = []
-    if not df_mast.empty:
-        for _, m in df_mast.iterrows():
-            f_type = str(m["Field_Type"]).strip()
-            c_name = str(m["Custom_Name"]).strip()
-            if not f_type or not c_name:
-                continue
-            usage_cnt = 0
-            if not df_rec.empty:
-                if f_type == "Project Component":
-                    usage_cnt = int((df_rec["Component"].astype(str).str.strip() == c_name).sum())
-                elif f_type == "Category / Department":
-                    usage_cnt = int((df_rec["Category_Dept"].astype(str).str.strip() == c_name).sum())
-                elif f_type == "Action / Status":
-                    usage_cnt = int((df_hist["Stage_Title"].astype(str).str.strip() == c_name).sum())
-            custom_items.append({
-                "Field_Type": f_type,
-                "Custom_Name": c_name,
-                "Created_By": str(m["Created_By"]).strip() or "Unknown",
-                "Created_On": str(m["Created_On"]).strip(),
-                "Used_In_Records": usage_cnt
-            })
+        custom_items = []
+        if not df_mast.empty:
+            for _, m in df_mast.iterrows():
+                f_type = str(m["Field_Type"]).strip()
+                c_name = str(m["Custom_Name"]).strip()
+                if not f_type or not c_name:
+                    continue
+                usage_cnt = 0
+                if not df_rec.empty:
+                    if f_type == "Project Component":
+                        usage_cnt = int((df_rec["Component"].astype(str).str.strip() == c_name).sum())
+                    elif f_type == "Category / Department":
+                        usage_cnt = int((df_rec["Category_Dept"].astype(str).str.strip() == c_name).sum())
+                    elif f_type == "Action / Status":
+                        usage_cnt = int((df_hist["Stage_Title"].astype(str).str.strip() == c_name).sum())
+                custom_items.append({
+                    "Field_Type": f_type,
+                    "Custom_Name": c_name,
+                    "Created_By": str(m["Created_By"]).strip() or "Unknown",
+                    "Created_On": str(m["Created_On"]).strip(),
+                    "Used_In_Records": usage_cnt
+                })
 
-    if not custom_items:
-        st.info("Abhi tak koi custom option save nahi hai. Upar 'Create' box se naya option banayein.")
-    else:
-        df_custom = pd.DataFrame(custom_items)
-        st.dataframe(
-            df_custom,
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Field_Type": "Field Type",
-                "Custom_Name": "Custom Saved Name",
-                "Created_By": "Created By (User)",
-                "Created_On": "Created Date & Time",
-                "Used_In_Records": "Total Usage"
-            }
-        )
-
-        with st.container(border=True):
-            st.markdown("##### ✏️ Rename (Edit) ya 🗑️ Delete Karein")
+        if not custom_items:
+            st.info("Abhi tak koi custom option save nahi hai.")
+        else:
+            df_custom = pd.DataFrame(custom_items)
+            st.dataframe(
+                df_custom,
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Field_Type": "Field Type",
+                    "Custom_Name": "Custom Saved Name",
+                    "Created_By": "Created By (User)",
+                    "Created_On": "Created Date & Time",
+                    "Used_In_Records": "Total Usage"
+                }
+            )
 
             col_sel1, col_sel2 = st.columns(2)
             sel_type = col_sel1.selectbox("Field Type Chunein:", sorted(df_custom["Field_Type"].unique().tolist()), key="dc_type_sel")
@@ -1137,7 +1312,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
             st.info(f"👤 Yeh option **{item_info['Created_By']}** dwara **{item_info['Created_On']}** ko banaya gaya tha (Abhi **{item_info['Used_In_Records']}** entries mein use ho raha hai).")
 
             act_col1, act_col2 = st.columns(2)
-
             with act_col1:
                 st.markdown("**1. Rename / Sudhar Karein**")
                 new_renamed_val = st.text_input("Naya Sahi Naam Likhein:", value=sel_old_name, key="dc_rename_input")
@@ -1170,7 +1344,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
 
             with act_col2:
                 st.markdown("**2. List Se Delete Karein**")
-                st.caption("Delete karne par yeh naam dropdown list se hat jayega (aur jahan use hua hai wahan default value set ho jayegi).")
                 confirm_del = st.checkbox(f"Haan, mujhe '{sel_old_name}' delete karna hai", key="dc_confirm_chk")
                 if st.button("🗑️ Delete Custom Option", use_container_width=True):
                     if not confirm_del:
@@ -1196,3 +1369,116 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                         clear_data_cache()
                         st.success(f"'{sel_old_name}' ko list se delete kar diya gaya hai!")
                         st.rerun()
+
+# TAB 5: IN-APP USER MANAGEMENT (Admin Only)
+elif st.session_state.active_tab == "👥 User Management":
+    if current_role != "Admin":
+        st.error("⛔ Access Denied: User Management ka permission sirf Admin ko hai.")
+        st.stop()
+
+    st.markdown("#### 👥 In-App User Management (Add User • Reset Password • Activate / Deactivate)")
+    st.caption("Google Sheet khole bina yahin se naya Operator/Engineer banayein, password reset karein, ya user access activate/deactivate karein.")
+
+    # Add New User Form
+    with st.expander("➕ Naya User Add Karein (Operator / Engineer / Admin)", expanded=True):
+        with st.form("admin_add_user_form", clear_on_submit=True):
+            uc1, uc2, uc3 = st.columns(3)
+            new_uid = uc1.text_input("New User ID *", placeholder="e.g. Rajesh_JE / Operator2")
+            new_upwd = uc2.text_input("Initial Password *", type="password", placeholder="Kam se kam 3 characters")
+            new_urole = uc3.selectbox("Role *", ["Operator", "Engineer", "Admin"])
+
+            if st.form_submit_button("➕ Create User", type="primary"):
+                clean_uid = new_uid.strip()
+                clean_upwd = new_upwd.strip()
+                if not clean_uid:
+                    st.error("User ID likhna zaroori hai!")
+                elif len(clean_upwd) < 3:
+                    st.error("Password kam se kam 3 characters ka rakhein!")
+                elif not df_users.empty and not df_users[df_users["ID"].astype(str).str.strip().str.lower() == clean_uid.lower()].empty:
+                    st.warning(f"User ID '{clean_uid}' pehle se maujood hai!")
+                else:
+                    ensure_sheet_headers(users_ws, ["ID", "Password", "Role", "Status"])
+                    users_ws.append_row([clean_uid, clean_upwd, new_urole, "Active"])
+                    load_users_cached.clear()
+                    st.success(f"✅ User '{clean_uid}' ({new_urole}) successfully create ho gaya hai!")
+                    st.rerun()
+
+    # Display Users Table (masking passwords)
+    df_users_view = df_users.copy()
+    df_users_view["Password_Masked"] = df_users_view["Password"].apply(lambda p: "•" * max(4, len(str(p).strip())))
+    st.dataframe(
+        df_users_view[["ID", "Role", "Status", "Password_Masked"]],
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "ID": "User ID",
+            "Role": "Assigned Role",
+            "Status": "Account Status",
+            "Password_Masked": "Password"
+        }
+    )
+
+    # Manage Existing User: Reset Password, Change Role, Activate / Deactivate
+    with st.container(border=True):
+        st.markdown("##### 🔧 Existing User Update Karein (Reset Password / Role / Deactivate)")
+        user_ids_list = df_users["ID"].astype(str).str.strip().tolist()
+        sel_manage_uid = st.selectbox("User Chunein:", user_ids_list, key="um_sel_user")
+        sel_u_info = df_users[df_users["ID"].astype(str).str.strip() == sel_manage_uid].iloc[0]
+
+        st.info(f"Selected User: **{sel_manage_uid}** | Current Role: **{sel_u_info['Role']}** | Account Status: **{sel_u_info['Status']}**")
+
+        mc1, mc2 = st.columns(2)
+        with mc1:
+            st.markdown("**1. Password Reset & Role Update**")
+            role_choices = ["Operator", "Engineer", "Admin"]
+            curr_role_idx = role_choices.index(sel_u_info["Role"]) if sel_u_info["Role"] in role_choices else 1
+            upd_u_role = st.selectbox("Role Badlein:", role_choices, index=curr_role_idx, key="um_role_sel")
+            reset_u_pwd = st.text_input("Naya Password (Khali chhodein agar password nahi badalna):", type="password", key="um_reset_pwd")
+
+            if st.button("💾 Update Role / Password", type="primary", use_container_width=True):
+                if sel_manage_uid.lower() == "admin" and upd_u_role != "Admin":
+                    st.error("Main 'Admin' account ka role change nahi kiya ja sakta!")
+                elif reset_u_pwd.strip() and len(reset_u_pwd.strip()) < 3:
+                    st.error("Naya password kam se kam 3 characters ka hona chahiye!")
+                else:
+                    ensure_sheet_headers(users_ws, ["ID", "Password", "Role", "Status"])
+                    all_u = users_ws.get_all_values()
+                    hdrs = [h.strip() for h in all_u[0]]
+                    id_i = hdrs.index("ID") if "ID" in hdrs else 0
+                    pwd_i = hdrs.index("Password") if "Password" in hdrs else 1
+                    role_i = hdrs.index("Role") if "Role" in hdrs else 2
+
+                    for r_i, r_v in enumerate(all_u[1:], start=2):
+                        if len(r_v) > id_i and r_v[id_i].strip().lower() == sel_manage_uid.lower():
+                            users_ws.update_cell(r_i, role_i + 1, upd_u_role)
+                            if reset_u_pwd.strip():
+                                users_ws.update_cell(r_i, pwd_i + 1, reset_u_pwd.strip())
+                            break
+                    load_users_cached.clear()
+                    st.success(f"✅ User '{sel_manage_uid}' update ho gaya hai!")
+                    st.rerun()
+
+        with mc2:
+            st.markdown("**2. Account Activate / Deactivate Karein**")
+            st.caption("Deactivate karne par user ka purana record safe rahega, lekin woh login nahi kar payega.")
+            is_active_now = str(sel_u_info["Status"]).strip().lower() != "inactive"
+            btn_label = "🚫 Deactivate User" if is_active_now else "✅ Activate User"
+            new_status_val = "Inactive" if is_active_now else "Active"
+
+            if st.button(btn_label, use_container_width=True):
+                if sel_manage_uid.lower() == "admin" and new_status_val == "Inactive":
+                    st.error("Main 'Admin' account ko deactivate nahi kiya ja sakta!")
+                else:
+                    ensure_sheet_headers(users_ws, ["ID", "Password", "Role", "Status"])
+                    all_u = users_ws.get_all_values()
+                    hdrs = [h.strip() for h in all_u[0]]
+                    id_i = hdrs.index("ID") if "ID" in hdrs else 0
+                    stat_i = hdrs.index("Status") if "Status" in hdrs else 3
+
+                    for r_i, r_v in enumerate(all_u[1:], start=2):
+                        if len(r_v) > id_i and r_v[id_i].strip().lower() == sel_manage_uid.lower():
+                            users_ws.update_cell(r_i, stat_i + 1, new_status_val)
+                            break
+                    load_users_cached.clear()
+                    st.success(f"✅ User '{sel_manage_uid}' ka status ab **{new_status_val}** ho gaya hai!")
+                    st.rerun()
