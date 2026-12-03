@@ -113,11 +113,7 @@ df_rec, df_hist = load_data()
 
 STATUS_PROGRESS = {
     "Submitted / Pending": 20,
-    "Revise / Reminder Letter Sent": 35,
-    "Under Review at Dept": 50,
-    "Joint Site Inspection Done": 65,
-    "Query Raised by Dept": 55,
-    "Reply Submitted": 80,
+    "Revise / Reminder Letter Sent": 45,
     "Approved / Closed": 100,
     "Rejected": 100
 }
@@ -218,7 +214,7 @@ with tab1:
         for _, row in filtered.iloc[::-1].iterrows():
             prio_cls = "badge-high" if row["Priority"] == "High" else ("badge-med" if row["Priority"] == "Medium" else "badge-low")
             card_cls = "record-card-overdue" if row["Is_Overdue"] else "record-card"
-            prog = STATUS_PROGRESS.get(row["Status"], 50 if row["Status"] not in ["Approved / Closed", "Rejected"] else 100)
+            prog = STATUS_PROGRESS.get(row["Status"], 60 if row["Status"] not in ["Approved / Closed", "Rejected"] else 100)
             rem_cnt = int(row["Rem_Count_Int"])
 
             esc_html = f"<span class='esc-badge'>Escalation: Reminder #{rem_cnt} Sent</span> " if rem_cnt > 0 else ""
@@ -329,7 +325,7 @@ with tab2:
             st.success(f"Record #{new_id} save ho gaya!")
             st.rerun()
 
-# TAB 3: UPDATE ACTION OR SEND REVISE LETTER (Dynamic "Other" + Conditional Reminder)
+# TAB 3: UPDATE ACTION OR SEND REVISE LETTER (Clean List + "Other" + Conditional Reminder)
 with tab3:
     if df_rec.empty:
         st.info("Update karne ke liye koi record nahi hai.")
@@ -341,13 +337,9 @@ with tab3:
         curr_rem_cnt = int(sel_curr["Rem_Count_Int"])
         st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent Till Date: **{curr_rem_cnt}**")
 
-        # Build dynamic Action list (Default + Previously saved custom actions + "Other")
+        # Clean Action List (Removed old Dept Response, Inspection, Query, Reply options)
         base_actions = [
             "Revise / Reminder Letter Sent (Action nahi hone par)",
-            "Department Response Received (Jawab aaya)",
-            "Joint Site Inspection Done",
-            "Query Raised by Dept",
-            "Reply Submitted",
             "Approved / Closed (Kaam Pura Hua)",
             "Rejected"
         ]
@@ -360,7 +352,6 @@ with tab3:
 
         all_action_options = base_actions + saved_actions + ["Other"]
 
-        # Check if Approved/Closed or Rejected is selected to hide Reminder Days
         c1, c2, c3 = st.columns(3)
         action_type = c1.selectbox("Kya Action Lena Hai? *", all_action_options, key="upd_action_sel")
         u_date = c2.date_input("Action / Letter Date", now_ist().date(), key="upd_date_sel")
