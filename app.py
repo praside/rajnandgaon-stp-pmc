@@ -14,145 +14,144 @@ st.set_page_config(page_title="Rajnandgaon STP - PMC Control Room", layout="wide
 def now_ist():
     return datetime.now(ZoneInfo("Asia/Kolkata"))
 
-# Modern Colorful Light & Dark Mode SaaS UI Styling
+# Modern Command-Center SaaS Styling (Light & Dark Mode Ready)
 st.markdown("""
 <style>
     :root {
-        --bg-page: #eef2ff;
+        --bg-page: #f3f6fb;
         --bg-card: #ffffff;
-        --bg-card-alt: #f8fafc;
-        --bg-overdue: #fff1f2;
-        --bg-noaction: #fffbeb;
+        --bg-subtle: #f8fafc;
+        --bg-overdue: #fff5f6;
+        --bg-noaction: #fff9eb;
         --border-card: #e2e8f0;
         --text-main: #0f172a;
         --text-sub: #334155;
         --text-muted: #64748b;
-        --comp-accent: #2563eb;
-        --code-bg: #eef2ff;
-        --shadow-soft: 0 6px 18px -4px rgba(15, 23, 42, 0.08);
-        --nav-bg: #ffffff;
-        --nav-active-bg: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
-        --nav-active-txt: #ffffff;
+        --accent: #2563eb;
+        --accent-soft: #eff6ff;
+        --code-bg: #f1f5f9;
+        --shadow-card: 0 4px 14px rgba(15, 23, 42, 0.05);
     }
 
     @media (prefers-color-scheme: dark) {
         :root {
-            --bg-page: #090d16;
-            --bg-card: #111827;
-            --bg-card-alt: #1f2937;
-            --bg-overdue: #2a1219;
-            --bg-noaction: #291d0c;
-            --border-card: #1f2937;
-            --text-main: #f9fafb;
-            --text-sub: #e5e7eb;
-            --text-muted: #9ca3af;
-            --comp-accent: #60a5fa;
-            --code-bg: #1e293b;
-            --shadow-soft: 0 8px 24px -6px rgba(0, 0, 0, 0.55);
-            --nav-bg: #111827;
-            --nav-active-bg: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
-            --nav-active-txt: #ffffff;
+            --bg-page: #0b0f19;
+            --bg-card: #131b2e;
+            --bg-subtle: #1a243b;
+            --bg-overdue: #261218;
+            --bg-noaction: #261d0d;
+            --border-card: #243049;
+            --text-main: #f8fafc;
+            --text-sub: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent: #60a5fa;
+            --accent-soft: rgba(96, 165, 250, 0.14);
+            --code-bg: #0f172a;
+            --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.45);
         }
     }
 
     [data-testid="stAppViewContainer"][data-theme="dark"],
     .stApp[data-theme="dark"] {
-        --bg-page: #090d16;
-        --bg-card: #111827;
-        --bg-card-alt: #1f2937;
-        --bg-overdue: #2a1219;
-        --bg-noaction: #291d0c;
-        --border-card: #1f2937;
-        --text-main: #f9fafb;
-        --text-sub: #e5e7eb;
-        --text-muted: #9ca3af;
-        --comp-accent: #60a5fa;
-        --code-bg: #1e293b;
-        --shadow-soft: 0 8px 24px -6px rgba(0, 0, 0, 0.55);
-        --nav-bg: #111827;
-        --nav-active-bg: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
-        --nav-active-txt: #ffffff;
+        --bg-page: #0b0f19;
+        --bg-card: #131b2e;
+        --bg-subtle: #1a243b;
+        --bg-overdue: #261218;
+        --bg-noaction: #261d0d;
+        --border-card: #243049;
+        --text-main: #f8fafc;
+        --text-sub: #cbd5e1;
+        --text-muted: #94a3b8;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.14);
+        --code-bg: #0f172a;
+        --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.45);
     }
 
     .stApp {
-        background: var(--bg-page);
+        background-color: var(--bg-page);
         color: var(--text-main);
     }
 
-    /* Colorful Top Hero Banner */
-    .hero-banner {
-        background: linear-gradient(120deg, #1d4ed8 0%, #4338ca 55%, #0e7490 100%);
-        padding: 18px 22px;
-        border-radius: 16px;
-        color: #ffffff;
-        box-shadow: 0 10px 25px -8px rgba(37, 99, 235, 0.45);
-        margin-bottom: 10px;
+    .top-header-box {
+        background: var(--bg-card);
+        border: 1px solid var(--border-card);
+        border-radius: 14px;
+        padding: 14px 20px;
+        box-shadow: var(--shadow-card);
+        border-left: 5px solid var(--accent);
     }
-    .hero-banner h2 {
-        color: #ffffff !important;
-        margin: 0 0 4px 0;
+    .top-header-title {
+        margin: 0;
+        font-size: 22px;
         font-weight: 800;
+        color: var(--text-main) !important;
         letter-spacing: -0.2px;
     }
+    .top-header-sub {
+        margin: 4px 0 0 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
 
-    /* Colorful Metric Cards */
     .metric-card {
         background: var(--bg-card);
         color: var(--text-main);
-        padding: 15px 12px;
+        padding: 14px 12px;
         border-radius: 14px;
-        box-shadow: var(--shadow-soft);
+        box-shadow: var(--shadow-card);
         text-align: center;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
         border: 1px solid var(--border-card);
-        border-top: 4px solid #2563eb;
-        transition: transform 0.15s ease;
+        border-top: 4px solid var(--accent);
     }
-    .metric-card:hover { transform: translateY(-2px); }
     .metric-card h4 {
         color: var(--text-muted) !important;
         margin: 0 0 6px 0;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 700;
-        text-transform: uppercase;
         letter-spacing: 0.4px;
+        text-transform: uppercase;
     }
     .metric-card h2 {
         margin: 0;
-        font-size: 30px;
+        font-size: 28px;
         font-weight: 800;
+        line-height: 1.15;
     }
 
-    /* Case Tracking Cards */
     .record-card {
         background: var(--bg-card);
         color: var(--text-main);
-        padding: 20px 22px;
+        padding: 18px 20px;
         border-radius: 14px;
-        box-shadow: var(--shadow-soft);
-        margin-bottom: 10px;
+        box-shadow: var(--shadow-card);
+        margin-bottom: 8px;
         border: 1px solid var(--border-card);
-        border-left: 5px solid #3b82f6;
+        border-left: 4px solid #3b82f6;
     }
     .record-card-overdue {
         background: var(--bg-overdue);
         color: var(--text-main);
-        padding: 20px 22px;
+        padding: 18px 20px;
         border-radius: 14px;
-        box-shadow: 0 8px 22px -6px rgba(225, 29, 72, 0.25);
-        margin-bottom: 10px;
-        border: 1px solid rgba(244, 63, 94, 0.45);
-        border-left: 5px solid #e11d48;
+        box-shadow: var(--shadow-card);
+        margin-bottom: 8px;
+        border: 1px solid rgba(239, 68, 68, 0.45);
+        border-left: 4px solid #ef4444;
     }
     .record-card-noaction {
         background: var(--bg-noaction);
         color: var(--text-main);
-        padding: 20px 22px;
+        padding: 18px 20px;
         border-radius: 14px;
-        box-shadow: 0 8px 22px -6px rgba(217, 119, 6, 0.22);
-        margin-bottom: 10px;
+        box-shadow: var(--shadow-card);
+        margin-bottom: 8px;
         border: 1px solid rgba(245, 158, 11, 0.45);
-        border-left: 5px solid #d97706;
+        border-left: 4px solid #f59e0b;
     }
     .record-card h4, .record-card-overdue h4, .record-card-noaction h4 {
         color: var(--text-main) !important;
@@ -160,52 +159,39 @@ st.markdown("""
     }
     .record-card code, .record-card-overdue code, .record-card-noaction code {
         background-color: var(--code-bg);
-        color: var(--comp-accent);
+        color: var(--accent);
         padding: 2px 7px;
         border-radius: 6px;
         font-weight: 600;
     }
-    .rec-comp { color: var(--comp-accent); font-weight: 800; }
-    .rec-det { font-size: 13.5px; color: var(--text-sub); margin-bottom: 6px; }
+    .rec-comp { color: var(--accent); font-weight: 700; }
+    .rec-det { font-size: 13px; color: var(--text-sub); margin-bottom: 6px; }
     .rec-meta { font-size: 12px; color: var(--text-muted); }
 
-    /* Pills & Badges */
-    .badge-high { background: linear-gradient(135deg, #ef4444, #dc2626); color: #ffffff; padding: 3px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
-    .badge-med { background: linear-gradient(135deg, #f59e0b, #d97706); color: #ffffff; padding: 3px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
-    .badge-low { background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; padding: 3px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
-    .esc-badge { background: linear-gradient(135deg, #991b1b, #7f1d1d); color: #ffffff; padding: 3px 9px; border-radius: 8px; font-size: 11px; font-weight: 700; }
-    .noact-badge { background: linear-gradient(135deg, #ea580c, #c2410c); color: #ffffff; padding: 3px 9px; border-radius: 8px; font-size: 11px; font-weight: 700; }
+    .badge-high { background: #fee2e2; color: #b91c1c; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .badge-med { background: #fef3c7; color: #b45309; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .badge-low { background: #dcfce7; color: #15803d; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .esc-badge { background: #991b1b; color: #ffffff; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+    .noact-badge { background: #b45309; color: #ffffff; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
 
-    /* Pill-style Radio Navigation */
+    /* Clean Segmented Tab Bar */
     div[role="radiogroup"] {
-        background: var(--nav-bg);
-        padding: 6px;
-        border-radius: 14px;
+        background: var(--bg-card);
+        padding: 5px;
+        border-radius: 12px;
         border: 1px solid var(--border-card);
-        box-shadow: var(--shadow-soft);
-        gap: 6px;
+        box-shadow: var(--shadow-card);
+        gap: 4px;
     }
     div[role="radiogroup"] > label {
-        background: transparent !important;
-        border-radius: 10px !important;
+        border-radius: 9px !important;
         padding: 6px 14px !important;
-        color: var(--text-sub) !important;
         font-weight: 600 !important;
-        border: none !important;
     }
     div[role="radiogroup"] > label[data-checked="true"] {
-        background: var(--nav-active-bg) !important;
-        color: var(--nav-active-txt) !important;
-        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
-    }
-
-    /* Primary Button Polish */
-    button[kind="primary"] {
-        background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%) !important;
-        border: none !important;
-        border-radius: 10px !important;
-        font-weight: 700 !important;
-        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28) !important;
+        background: var(--accent-soft) !important;
+        color: var(--accent) !important;
+        border: 1px solid var(--accent) !important;
     }
 
     div[data-testid="manage-app-button"],
@@ -320,9 +306,9 @@ if not st.session_state.authenticated:
     with c2:
         st.markdown("<br><br>", unsafe_allow_html=True)
         st.markdown("""
-        <div class="hero-banner" style="text-align:center;">
-            <h2>🏗️ PMC Digital Control Room</h2>
-            <div style="font-size:12.5px; opacity:0.92;">RAJNANDGAON SEWAGE TREATMENT PLAN (15 YRS O&M)</div>
+        <div class="top-header-box" style="margin-bottom:14px;">
+            <div class="top-header-title">🏗️ PMC Digital Control Room</div>
+            <div class="top-header-sub">Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)</div>
         </div>
         """, unsafe_allow_html=True)
         
@@ -490,13 +476,13 @@ STATUS_PROGRESS = {
 
 current_role = st.session_state.user_role
 
-# Top Colorful Hero Header with Greeting, Role Badge, Live IST Clock & Action Buttons
+# Command Header Strip with Title, Greeting, Role Badge, Live IST Clock & Actions
 h1, h2, h3, h4 = st.columns([4.1, 0.9, 0.65, 0.75])
 with h1:
-    role_pill_style = "background:rgba(255,255,255,0.22); color:#ffffff; border:1px solid rgba(255,255,255,0.35); padding:2px 9px; border-radius:999px; font-size:11.5px; font-weight:700;"
-    st.markdown(f"""
-    <div class="hero-banner">
-        <h2>🏗️ Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)</h2>
+    st.markdown("""
+    <div class="top-header-box">
+        <div class="top-header-title">🏗️ Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)</div>
+        <div class="top-header-sub">PMC Digital Control Room • Live Case &amp; Action Monitoring</div>
     </div>
     """, unsafe_allow_html=True)
     components.html(f"""
@@ -504,28 +490,28 @@ with h1:
         body {{ margin: 0; padding: 0; background: transparent; }}
         .hdr-bar {{
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            color: #1e293b; font-size: 14px; display: flex; flex-wrap: wrap;
-            align-items: center; gap: 10px; padding: 2px 2px;
+            color: #1e293b; font-size: 13.5px; display: flex; flex-wrap: wrap;
+            align-items: center; gap: 8px; padding: 6px 2px 0 2px;
         }}
         .role-chip {{
-            background: #e0e7ff; color: #3730a3; padding: 2px 9px;
-            border-radius: 999px; font-size: 12px; font-weight: 700;
+            background: #dbeafe; color: #1d4ed8; padding: 2px 9px;
+            border-radius: 999px; font-size: 11.5px; font-weight: 700;
         }}
         .clk-pill {{
-            background: #ffffff; color: #0f172a; padding: 3px 11px;
-            border-radius: 8px; font-weight: 600; font-size: 12.5px;
+            background: #ffffff; color: #0f172a; padding: 3px 10px;
+            border-radius: 8px; font-weight: 600; font-size: 12px;
             border: 1px solid #cbd5e1;
         }}
         @media (prefers-color-scheme: dark) {{
-            .hdr-bar {{ color: #f3f4f6; }}
-            .role-chip {{ background: #312e81; color: #e0e7ff; }}
-            .clk-pill {{ background: #111827; color: #f9fafb; border: 1px solid #374151; }}
+            .hdr-bar {{ color: #e2e8f0; }}
+            .role-chip {{ background: #1e3a8a; color: #93c5fd; }}
+            .clk-pill {{ background: #131b2e; color: #f8fafc; border: 1px solid #243049; }}
         }}
     </style>
     <div class="hdr-bar">
         <span>👋 <b>Hello {st.session_state.operator_name} Sir!</b></span>
         <span class="role-chip">{current_role}</span>
-        <span style="color: #94a3b8;">|</span>
+        <span style="color: #94a3b8;">•</span>
         <span id="live-ist-clock" class="clk-pill">Loading IST time...</span>
     </div>
     <script>
@@ -545,24 +531,24 @@ with h1:
             second: '2-digit',
             hour12: true
         }}).toUpperCase();
-        document.getElementById('live-ist-clock').innerHTML = '📅 ' + datePart + ' &nbsp;•&nbsp; 🕒 ' + timePart + ' IST';
+        document.getElementById('live-ist-clock').innerHTML = '📅 ' + datePart + ' &nbsp;|&nbsp; 🕒 ' + timePart + ' IST';
     }}
     updateISTClock();
     setInterval(updateISTClock, 1000);
     </script>
-    """, height=34)
+    """, height=36)
 with h2:
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     if st.button("🔑 Password", use_container_width=True, help="Apna personal password badlein"):
         st.session_state.show_pwd_box = not st.session_state.show_pwd_box
 with h3:
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     if st.button("🔄 Sync", use_container_width=True, help="Google Sheet se latest data refresh karein"):
         clear_data_cache()
         load_users_cached.clear()
         st.rerun()
 with h4:
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     if st.button("🔒 Logout", use_container_width=True):
         st.session_state.authenticated = False
         st.session_state.operator_name = ""
@@ -673,13 +659,13 @@ if not df_rec.empty:
             df_rec.at[idx, "Is_Overdue"] = False
             df_rec.at[idx, "Is_No_Action"] = False
 
-# Top KPI Cards with Vibrant Accents
+# Bento Top KPI Cards
 k1, k2, k3, k4, k5 = st.columns(5)
-k1.markdown(f"<div class='metric-card' style='border-top-color:#4f46e5;'><h4>📄 Total Cases</h4><h2 style='color:#6366f1;'>{total_cnt}</h2></div>", unsafe_allow_html=True)
-k2.markdown(f"<div class='metric-card' style='border-top-color:#0284c7;'><h4>⏳ In Progress</h4><h2 style='color:#0ea5e9;'>{in_progress_cnt}</h2></div>", unsafe_allow_html=True)
-k3.markdown(f"<div class='metric-card' style='border-top-color:#d97706;'><h4>⚠️ No Action (5d+)</h4><h2 style='color:#f59e0b;'>{no_action_cnt}</h2></div>", unsafe_allow_html=True)
-k4.markdown(f"<div class='metric-card' style='border-top-color:#e11d48;'><h4>🚨 Revise Due</h4><h2 style='color:#f43f5e;'>{len(overdue_list)}</h2></div>", unsafe_allow_html=True)
-k5.markdown(f"<div class='metric-card' style='border-top-color:#059669;'><h4>✅ Approved</h4><h2 style='color:#10b981;'>{approved_cnt}</h2></div>", unsafe_allow_html=True)
+k1.markdown(f"<div class='metric-card' style='border-top-color:#3b82f6;'><h4>📄 Total Cases</h4><h2 style='color:#3b82f6;'>{total_cnt}</h2></div>", unsafe_allow_html=True)
+k2.markdown(f"<div class='metric-card' style='border-top-color:#0ea5e9;'><h4>⏳ In Progress</h4><h2 style='color:#0ea5e9;'>{in_progress_cnt}</h2></div>", unsafe_allow_html=True)
+k3.markdown(f"<div class='metric-card' style='border-top-color:#f59e0b;'><h4>⚠️ No Action (5d+)</h4><h2 style='color:#f59e0b;'>{no_action_cnt}</h2></div>", unsafe_allow_html=True)
+k4.markdown(f"<div class='metric-card' style='border-top-color:#ef4444;'><h4>🚨 Revise Due</h4><h2 style='color:#ef4444;'>{len(overdue_list)}</h2></div>", unsafe_allow_html=True)
+k5.markdown(f"<div class='metric-card' style='border-top-color:#10b981;'><h4>✅ Approved</h4><h2 style='color:#10b981;'>{approved_cnt}</h2></div>", unsafe_allow_html=True)
 
 # Reminder Alert Banner
 if overdue_list:
@@ -724,7 +710,7 @@ if len(TAB_LIST) > 1:
 else:
     st.markdown("#### 📋 Live Tracking & WhatsApp *(View-Only Mode)*")
 
-st.markdown("---")
+st.markdown("<div style='height:4px;'></div>", unsafe_allow_html=True)
 
 if st.session_state.flash_msg:
     st.success(st.session_state.flash_msg)
@@ -787,24 +773,24 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
             if row["Status"] == "Approved / Closed":
                 rem_badge = "<span style='color:#10b981;font-weight:bold;'>✅ Completed / Closed</span>"
             elif row["Status"] == "Rejected":
-                rem_badge = "<span style='color:#f43f5e;font-weight:bold;'>❌ Rejected</span>"
+                rem_badge = "<span style='color:#ef4444;font-weight:bold;'>❌ Rejected</span>"
             elif rem_d == 0:
                 rem_badge = f"<span style='color:#94a3b8;'>🔕 No Reminder Set ({int(row['Days_Elapsed'])} din se koi update nahi)</span>"
             elif row["Is_Overdue"]:
-                rem_badge = f"<span style='color:#f43f5e;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{rem_d} din — Revise Letter bhejein)</span>"
+                rem_badge = f"<span style='color:#ef4444;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{rem_d} din — Revise Letter bhejein)</span>"
             else:
                 rem_badge = f"<span style='color:#10b981;'>⏰ Reminder: {rem_d} din ({int(row['Days_Elapsed'])} din beete)</span>"
 
             st.markdown(f"""
             <div class='{card_cls}'>
-                <div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;'>
-                    <span><b>#{row['ID']}</b> | <span class='rec-comp'>{row['Component']}</span> • <b>{row['Category_Dept']}</b> • Ref: <code>{row['Letter_No'] or 'N/A'}</code></span>
+                <div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;'>
+                    <span><b>#{row['ID']}</b> &nbsp;|&nbsp; <span class='rec-comp'>{row['Component']}</span> &nbsp;•&nbsp; <b>{row['Category_Dept']}</b> &nbsp;•&nbsp; Ref: <code>{row['Letter_No'] or 'N/A'}</code></span>
                     <div>{noact_html}{esc_html}<span class='{prio_cls}'>{row['Priority']}</span></div>
                 </div>
-                <h4 style='margin:8px 0 4px 0;'>{row['Subject'] or 'General Record'}</h4>
+                <h4 style='margin:8px 0 5px 0;'>{row['Subject'] or 'General Record'}</h4>
                 <div class='rec-det'><b>Details / Location:</b> {row['Extra_Details'] or 'N/A'}</div>
-                <div class='rec-meta'>Issued: <b>{row['Issue_Date']}</b> | Last Action: <b>{row['Last_Action_Date']}</b> | Status: <b>{row['Status']}</b> | By: <i>{row['Updated_By']}</i></div>
-                <div style='font-size:13px; margin-top:4px;'>{rem_badge}</div>
+                <div class='rec-meta'>Issued: <b>{row['Issue_Date']}</b> &nbsp;|&nbsp; Last Action: <b>{row['Last_Action_Date']}</b> &nbsp;|&nbsp; Status: <b>{row['Status']}</b> &nbsp;|&nbsp; By: <i>{row['Updated_By']}</i></div>
+                <div style='font-size:13px; margin-top:5px;'>{rem_badge}</div>
             </div>
             """, unsafe_allow_html=True)
             st.progress(prog / 100)
@@ -839,67 +825,68 @@ elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
         st.error("⛔ Access Denied: Aapko sirf Live Tracking dekhne ki permission hai.")
         st.stop()
 
-    st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
-    
-    saved_comps = [c for c in get_master_list("Project Component") if c not in BASE_COMPS]
-    all_comp_options = BASE_COMPS + saved_comps + ["Other"]
+    with st.container(border=True):
+        st.markdown("#### ➕ Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
+        
+        saved_comps = [c for c in get_master_list("Project Component") if c not in BASE_COMPS]
+        all_comp_options = BASE_COMPS + saved_comps + ["Other"]
 
-    saved_cats = get_master_list("Category / Department")
-    all_cat_options = saved_cats + ["Other"]
+        saved_cats = get_master_list("Category / Department")
+        all_cat_options = saved_cats + ["Other"]
 
-    c1, c2, c3 = st.columns(3)
-    comp_choice = c1.selectbox("Project Component *", all_comp_options, key="add_comp_sel")
-    cat_choice = c2.selectbox("Category / Department *", all_cat_options, key="add_cat_sel")
-    prio = c3.selectbox("Priority Level", ["High", "Medium", "Normal"], key="add_prio_sel")
+        c1, c2, c3 = st.columns(3)
+        comp_choice = c1.selectbox("Project Component *", all_comp_options, key="add_comp_sel")
+        cat_choice = c2.selectbox("Category / Department *", all_cat_options, key="add_cat_sel")
+        prio = c3.selectbox("Priority Level", ["High", "Medium", "Normal"], key="add_prio_sel")
 
-    custom_comp = ""
-    custom_cat = ""
-    if comp_choice == "Other" or cat_choice == "Other":
-        cc1, cc2 = st.columns(2)
-        if comp_choice == "Other":
-            custom_comp = cc1.text_input("Naya Project Component Naam Likhein *", placeholder="e.g. SPS-1 / Rising Main")
-        if cat_choice == "Other":
-            custom_cat = cc2.text_input("Naya Category / Department Naam Likhein *", placeholder="e.g. NHAI / Railway / Land Clearance")
-
-    c4, c5, c6 = st.columns(3)
-    today_date = now_ist().date()
-    l_no = c4.text_input("Letter / File / Drawing Reference No", key="add_lno")
-    i_date = c5.date_input("Submission / Issue Date", value=today_date, max_value=today_date, key="add_idate")
-    rem_days = c6.number_input("Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=5, step=1, key="add_rem")
-
-    subj = st.text_input("File / Subject Ka Naam", key="add_subj")
-    extra_det = st.text_area("Koi Bhi Extra Details (Chainage, Khasra No, Encroachment details, Officer name aadi):", key="add_det")
-    d_link = st.text_input("Google Drive Scanned PDF / Photo Link (Optional)", key="add_link")
-
-    if st.button("✅ Save Record", type="primary"):
-        final_comp = custom_comp.strip() if comp_choice == "Other" else comp_choice
-        final_cat = custom_cat.strip() if cat_choice == "Other" else cat_choice
-
-        if not final_comp:
-            st.error("Kripya naya Project Component naam likhein!")
-        elif not final_cat:
-            st.error("Kripya naya Category / Department naam likhein!")
-        else:
-            new_id = 1 if df_rec.empty else int(df_rec["ID"].max()) + 1
-            curr_time_str = now_ist().strftime("%I:%M %p")
-            d_str_only = i_date.strftime("%Y-%m-%d")
-            d_str_with_time = f"{d_str_only} ({curr_time_str})"
-            final_lno = l_no.strip() if l_no.strip() else "N/A"
-            final_subj = subj.strip() if subj.strip() else f"{final_cat} - Entry #{new_id}"
-            rem_note = "No reminder set." if int(rem_days) == 0 else f"Submitted with {rem_days}-day reminder."
-            
+        custom_comp = ""
+        custom_cat = ""
+        if comp_choice == "Other" or cat_choice == "Other":
+            cc1, cc2 = st.columns(2)
             if comp_choice == "Other":
-                register_custom_master("Project Component", final_comp, st.session_state.operator_name, d_str_with_time)
+                custom_comp = cc1.text_input("Naya Project Component Naam Likhein *", placeholder="e.g. SPS-1 / Rising Main")
             if cat_choice == "Other":
-                register_custom_master("Category / Department", final_cat, st.session_state.operator_name, d_str_with_time)
+                custom_cat = cc2.text_input("Naya Category / Department Naam Likhein *", placeholder="e.g. NHAI / Railway / Land Clearance")
 
-            records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
-            history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"{rem_note} {extra_det.strip()}".strip(), st.session_state.operator_name])
-            
-            clear_data_cache()
-            st.session_state.flash_msg = f"✅ Record #{new_id} ({final_subj}) successfully save ho gaya!"
-            st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
-            st.rerun()
+        c4, c5, c6 = st.columns(3)
+        today_date = now_ist().date()
+        l_no = c4.text_input("Letter / File / Drawing Reference No", key="add_lno")
+        i_date = c5.date_input("Submission / Issue Date", value=today_date, max_value=today_date, key="add_idate")
+        rem_days = c6.number_input("Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=5, step=1, key="add_rem")
+
+        subj = st.text_input("File / Subject Ka Naam", key="add_subj")
+        extra_det = st.text_area("Koi Bhi Extra Details (Chainage, Khasra No, Encroachment details, Officer name aadi):", key="add_det")
+        d_link = st.text_input("Google Drive Scanned PDF / Photo Link (Optional)", key="add_link")
+
+        if st.button("✅ Save Record", type="primary"):
+            final_comp = custom_comp.strip() if comp_choice == "Other" else comp_choice
+            final_cat = custom_cat.strip() if cat_choice == "Other" else cat_choice
+
+            if not final_comp:
+                st.error("Kripya naya Project Component naam likhein!")
+            elif not final_cat:
+                st.error("Kripya naya Category / Department naam likhein!")
+            else:
+                new_id = 1 if df_rec.empty else int(df_rec["ID"].max()) + 1
+                curr_time_str = now_ist().strftime("%I:%M %p")
+                d_str_only = i_date.strftime("%Y-%m-%d")
+                d_str_with_time = f"{d_str_only} ({curr_time_str})"
+                final_lno = l_no.strip() if l_no.strip() else "N/A"
+                final_subj = subj.strip() if subj.strip() else f"{final_cat} - Entry #{new_id}"
+                rem_note = "No reminder set." if int(rem_days) == 0 else f"Submitted with {rem_days}-day reminder."
+                
+                if comp_choice == "Other":
+                    register_custom_master("Project Component", final_comp, st.session_state.operator_name, d_str_with_time)
+                if cat_choice == "Other":
+                    register_custom_master("Category / Department", final_cat, st.session_state.operator_name, d_str_with_time)
+
+                records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
+                history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"{rem_note} {extra_det.strip()}".strip(), st.session_state.operator_name])
+                
+                clear_data_cache()
+                st.session_state.flash_msg = f"✅ Record #{new_id} ({final_subj}) successfully save ho gaya!"
+                st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
+                st.rerun()
 
 # TAB 3: UPDATE ACTION OR SEND REVISE LETTER
 elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
@@ -910,80 +897,82 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
     if df_rec.empty:
         st.info("Update karne ke liye koi record nahi hai.")
     else:
-        upd_id = st.selectbox("Case / File Chunein:", df_rec["ID"].tolist(),
-                              format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Component'].values[0]} - {df_rec[df_rec['ID']==x]['Category_Dept'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}",
-                              key="upd_case_sel")
-        sel_curr = df_rec[df_rec["ID"] == upd_id].iloc[0]
-        curr_rem_cnt = int(sel_curr["Rem_Count_Int"])
-        st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent Till Date: **{curr_rem_cnt}**")
+        with st.container(border=True):
+            st.markdown("#### 📨 Update Action / Revise Letter")
+            upd_id = st.selectbox("Case / File Chunein:", df_rec["ID"].tolist(),
+                                  format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Component'].values[0]} - {df_rec[df_rec['ID']==x]['Category_Dept'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}",
+                                  key="upd_case_sel")
+            sel_curr = df_rec[df_rec["ID"] == upd_id].iloc[0]
+            curr_rem_cnt = int(sel_curr["Rem_Count_Int"])
+            st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent Till Date: **{curr_rem_cnt}**")
 
-        base_actions = [
-            "Revise / Reminder Letter Sent (Action nahi hone par)",
-            "Approved / Closed (Kaam Pura Hua)",
-            "Rejected"
-        ]
-        saved_actions = get_master_list("Action / Status")
-        all_action_options = base_actions + saved_actions + ["Other"]
+            base_actions = [
+                "Revise / Reminder Letter Sent (Action nahi hone par)",
+                "Approved / Closed (Kaam Pura Hua)",
+                "Rejected"
+            ]
+            saved_actions = get_master_list("Action / Status")
+            all_action_options = base_actions + saved_actions + ["Other"]
 
-        c1, c2, c3 = st.columns(3)
-        today_date = now_ist().date()
-        action_type = c1.selectbox("Kya Action Lena Hai? *", all_action_options, key="upd_action_sel")
-        u_date = c2.date_input("Action / Letter Date", value=today_date, max_value=today_date, key="upd_date_sel")
+            c1, c2, c3 = st.columns(3)
+            today_date = now_ist().date()
+            action_type = c1.selectbox("Kya Action Lena Hai? *", all_action_options, key="upd_action_sel")
+            u_date = c2.date_input("Action / Letter Date", value=today_date, max_value=today_date, key="upd_date_sel")
 
-        is_closed = ("Approved / Closed" in action_type) or (action_type == "Rejected")
-        if not is_closed:
-            default_rem = int(sel_curr["Rem_Days_Int"])
-            new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=default_rem, step=1, key="upd_rem_days")
-        else:
-            new_rem_days = 0
-
-        custom_action = ""
-        if action_type == "Other":
-            custom_action = st.text_input("Naya Action / Status Naam Likhein *", placeholder="e.g. Site Survey Completed / File Forwarded to SE", key="upd_custom_act")
-
-        rev_letter_no = st.text_input("Naya Revise Letter No (Agar Revise/Reminder letter bhej rahe hain toh likhein):", key="upd_rev_no")
-        u_rem = st.text_area("Action / Response Details (Kya jawab mila ya revise letter mein kya bheja?) *", key="upd_remarks")
-
-        if st.button("Submit", type="primary"):
-            if action_type == "Other" and not custom_action.strip():
-                st.error("Kripya naya Action / Status naam likhein!")
-            elif not u_rem.strip():
-                st.error("Details likhna zaroori hai!")
+            is_closed = ("Approved / Closed" in action_type) or (action_type == "Rejected")
+            if not is_closed:
+                default_rem = int(sel_curr["Rem_Days_Int"])
+                new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=default_rem, step=1, key="upd_rem_days")
             else:
-                curr_time_str = now_ist().strftime("%I:%M %p")
-                d_str_with_time = f"{u_date.strftime('%Y-%m-%d')} ({curr_time_str})"
-                
-                cell = records_ws.find(str(upd_id), in_column=1)
-                is_revise = "Revise" in action_type
-                new_rem_cnt = curr_rem_cnt + 1 if is_revise else curr_rem_cnt
+                new_rem_days = 0
 
-                if action_type == "Other":
-                    clean_status = custom_action.strip()
-                    register_custom_master("Action / Status", clean_status, st.session_state.operator_name, d_str_with_time)
-                elif is_revise:
-                    clean_status = "Revise / Reminder Letter Sent"
-                elif "Approved" in action_type:
-                    clean_status = "Approved / Closed"
+            custom_action = ""
+            if action_type == "Other":
+                custom_action = st.text_input("Naya Action / Status Naam Likhein *", placeholder="e.g. Site Survey Completed / File Forwarded to SE", key="upd_custom_act")
+
+            rev_letter_no = st.text_input("Naya Revise Letter No (Agar Revise/Reminder letter bhej rahe hain toh likhein):", key="upd_rev_no")
+            u_rem = st.text_area("Action / Response Details (Kya jawab mila ya revise letter mein kya bheja?) *", key="upd_remarks")
+
+            if st.button("Submit", type="primary"):
+                if action_type == "Other" and not custom_action.strip():
+                    st.error("Kripya naya Action / Status naam likhein!")
+                elif not u_rem.strip():
+                    st.error("Details likhna zaroori hai!")
                 else:
-                    clean_status = action_type.split(" (")[0]
+                    curr_time_str = now_ist().strftime("%I:%M %p")
+                    d_str_with_time = f"{u_date.strftime('%Y-%m-%d')} ({curr_time_str})"
+                    
+                    cell = records_ws.find(str(upd_id), in_column=1)
+                    is_revise = "Revise" in action_type
+                    new_rem_cnt = curr_rem_cnt + 1 if is_revise else curr_rem_cnt
 
-                records_ws.update(f"H{cell.row}:N{cell.row}", [[
-                    int(new_rem_days),
-                    int(new_rem_cnt),
-                    clean_status,
-                    sel_curr["Priority"],
-                    d_str_with_time,
-                    sel_curr["Drive_Link"],
-                    st.session_state.operator_name
-                ]])
+                    if action_type == "Other":
+                        clean_status = custom_action.strip()
+                        register_custom_master("Action / Status", clean_status, st.session_state.operator_name, d_str_with_time)
+                    elif is_revise:
+                        clean_status = "Revise / Reminder Letter Sent"
+                    elif "Approved" in action_type:
+                        clean_status = "Approved / Closed"
+                    else:
+                        clean_status = action_type.split(" (")[0]
 
-                stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no.strip()})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
-                history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem.strip(), st.session_state.operator_name])
-                
-                clear_data_cache()
-                st.session_state.flash_msg = f"✅ Case #{upd_id} ki timeline update ho gayi! ({d_str_with_time})"
-                st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
-                st.rerun()
+                    records_ws.update(f"H{cell.row}:N{cell.row}", [[
+                        int(new_rem_days),
+                        int(new_rem_cnt),
+                        clean_status,
+                        sel_curr["Priority"],
+                        d_str_with_time,
+                        sel_curr["Drive_Link"],
+                        st.session_state.operator_name
+                    ]])
+
+                    stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no.strip()})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
+                    history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem.strip(), st.session_state.operator_name])
+                    
+                    clear_data_cache()
+                    st.session_state.flash_msg = f"✅ Case #{upd_id} ki timeline update ho gayi! ({d_str_with_time})"
+                    st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
+                    st.rerun()
 
 # TAB 4: DATA CORRECTION (Restricted strictly to Admin)
 elif st.session_state.active_tab == "🛠️ Data Correction":
@@ -1019,8 +1008,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                     st.rerun()
                 else:
                     st.warning(f"'{clean_create}' pehle se **{new_field_type}** list mein maujood hai!")
-
-    st.markdown("---")
 
     custom_items = []
     if not df_mast.empty:
@@ -1062,74 +1049,74 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
             }
         )
 
-        st.markdown("---")
-        st.markdown("##### ✏️ Rename (Edit) ya 🗑️ Delete Karein")
+        with st.container(border=True):
+            st.markdown("##### ✏️ Rename (Edit) ya 🗑️ Delete Karein")
 
-        col_sel1, col_sel2 = st.columns(2)
-        sel_type = col_sel1.selectbox("Field Type Chunein:", sorted(df_custom["Field_Type"].unique().tolist()), key="dc_type_sel")
-        type_options = df_custom[df_custom["Field_Type"] == sel_type]["Custom_Name"].tolist()
-        sel_old_name = col_sel2.selectbox("Kaunsa Custom Naam Rename / Delete Karna Hai?", type_options, key="dc_name_sel")
+            col_sel1, col_sel2 = st.columns(2)
+            sel_type = col_sel1.selectbox("Field Type Chunein:", sorted(df_custom["Field_Type"].unique().tolist()), key="dc_type_sel")
+            type_options = df_custom[df_custom["Field_Type"] == sel_type]["Custom_Name"].tolist()
+            sel_old_name = col_sel2.selectbox("Kaunsa Custom Naam Rename / Delete Karna Hai?", type_options, key="dc_name_sel")
 
-        item_info = df_custom[(df_custom["Field_Type"] == sel_type) & (df_custom["Custom_Name"] == sel_old_name)].iloc[0]
-        st.info(f"👤 Yeh option **{item_info['Created_By']}** dwara **{item_info['Created_On']}** ko banaya gaya tha (Abhi **{item_info['Used_In_Records']}** entries mein use ho raha hai).")
+            item_info = df_custom[(df_custom["Field_Type"] == sel_type) & (df_custom["Custom_Name"] == sel_old_name)].iloc[0]
+            st.info(f"👤 Yeh option **{item_info['Created_By']}** dwara **{item_info['Created_On']}** ko banaya gaya tha (Abhi **{item_info['Used_In_Records']}** entries mein use ho raha hai).")
 
-        act_col1, act_col2 = st.columns(2)
+            act_col1, act_col2 = st.columns(2)
 
-        with act_col1:
-            st.markdown("**1. Rename / Sudhar Karein**")
-            new_renamed_val = st.text_input("Naya Sahi Naam Likhein:", value=sel_old_name, key="dc_rename_input")
-            if st.button("✏️ Update / Rename Name", type="primary", use_container_width=True):
-                clean_new = new_renamed_val.strip()
-                if not clean_new:
-                    st.error("Naya naam khali nahi ho sakta!")
-                elif clean_new == sel_old_name:
-                    st.warning("Koi badlav nahi kiya gaya hai.")
-                else:
-                    all_m_rows = master_ws.get_all_values()
-                    for r_idx, r_vals in enumerate(all_m_rows[1:], start=2):
-                        if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
-                            master_ws.update_cell(r_idx, 2, clean_new)
+            with act_col1:
+                st.markdown("**1. Rename / Sudhar Karein**")
+                new_renamed_val = st.text_input("Naya Sahi Naam Likhein:", value=sel_old_name, key="dc_rename_input")
+                if st.button("✏️ Update / Rename Name", type="primary", use_container_width=True):
+                    clean_new = new_renamed_val.strip()
+                    if not clean_new:
+                        st.error("Naya naam khali nahi ho sakta!")
+                    elif clean_new == sel_old_name:
+                        st.warning("Koi badlav nahi kiya gaya hai.")
+                    else:
+                        all_m_rows = master_ws.get_all_values()
+                        for r_idx, r_vals in enumerate(all_m_rows[1:], start=2):
+                            if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
+                                master_ws.update_cell(r_idx, 2, clean_new)
 
-                    if sel_type == "Project Component":
-                        for cell in records_ws.findall(sel_old_name, in_column=2):
-                            records_ws.update_cell(cell.row, 2, clean_new)
-                    elif sel_type == "Category / Department":
-                        for cell in records_ws.findall(sel_old_name, in_column=3):
-                            records_ws.update_cell(cell.row, 3, clean_new)
-                    elif sel_type == "Action / Status":
-                        for cell in records_ws.findall(sel_old_name, in_column=10):
-                            records_ws.update_cell(cell.row, 10, clean_new)
-                        for cell in history_ws.findall(sel_old_name, in_column=3):
-                            history_ws.update_cell(cell.row, 3, clean_new)
-                    clear_data_cache()
-                    st.success(f"'{sel_old_name}' ko safaltapurvak '{clean_new}' kar diya gaya hai!")
-                    st.rerun()
+                        if sel_type == "Project Component":
+                            for cell in records_ws.findall(sel_old_name, in_column=2):
+                                records_ws.update_cell(cell.row, 2, clean_new)
+                        elif sel_type == "Category / Department":
+                            for cell in records_ws.findall(sel_old_name, in_column=3):
+                                records_ws.update_cell(cell.row, 3, clean_new)
+                        elif sel_type == "Action / Status":
+                            for cell in records_ws.findall(sel_old_name, in_column=10):
+                                records_ws.update_cell(cell.row, 10, clean_new)
+                            for cell in history_ws.findall(sel_old_name, in_column=3):
+                                history_ws.update_cell(cell.row, 3, clean_new)
+                        clear_data_cache()
+                        st.success(f"'{sel_old_name}' ko safaltapurvak '{clean_new}' kar diya gaya hai!")
+                        st.rerun()
 
-        with act_col2:
-            st.markdown("**2. List Se Delete Karein**")
-            st.caption("Delete karne par yeh naam dropdown list se hat jayega (aur jahan use hua hai wahan default value set ho jayegi).")
-            confirm_del = st.checkbox(f"Haan, mujhe '{sel_old_name}' delete karna hai", key="dc_confirm_chk")
-            if st.button("🗑️ Delete Custom Option", use_container_width=True):
-                if not confirm_del:
-                    st.warning("Delete karne se pehle upar checkbox par tick karein!")
-                else:
-                    all_m_rows = master_ws.get_all_values()
-                    for r_idx in range(len(all_m_rows), 1, -1):
-                        r_vals = all_m_rows[r_idx - 1]
-                        if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
-                            master_ws.delete_rows(r_idx)
+            with act_col2:
+                st.markdown("**2. List Se Delete Karein**")
+                st.caption("Delete karne par yeh naam dropdown list se hat jayega (aur jahan use hua hai wahan default value set ho jayegi).")
+                confirm_del = st.checkbox(f"Haan, mujhe '{sel_old_name}' delete karna hai", key="dc_confirm_chk")
+                if st.button("🗑️ Delete Custom Option", use_container_width=True):
+                    if not confirm_del:
+                        st.warning("Delete karne se pehle upar checkbox par tick karein!")
+                    else:
+                        all_m_rows = master_ws.get_all_values()
+                        for r_idx in range(len(all_m_rows), 1, -1):
+                            r_vals = all_m_rows[r_idx - 1]
+                            if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
+                                master_ws.delete_rows(r_idx)
 
-                    if sel_type == "Project Component":
-                        for cell in records_ws.findall(sel_old_name, in_column=2):
-                            records_ws.update_cell(cell.row, 2, "15 MLD STP")
-                    elif sel_type == "Category / Department":
-                        for cell in records_ws.findall(sel_old_name, in_column=3):
-                            records_ws.update_cell(cell.row, 3, "General")
-                    elif sel_type == "Action / Status":
-                        for cell in records_ws.findall(sel_old_name, in_column=10):
-                            records_ws.update_cell(cell.row, 10, "Submitted / Pending")
-                        for cell in history_ws.findall(sel_old_name, in_column=3):
-                            history_ws.update_cell(cell.row, 3, "Status Updated")
-                    clear_data_cache()
-                    st.success(f"'{sel_old_name}' ko list se delete kar diya gaya hai!")
-                    st.rerun()
+                        if sel_type == "Project Component":
+                            for cell in records_ws.findall(sel_old_name, in_column=2):
+                                records_ws.update_cell(cell.row, 2, "15 MLD STP")
+                        elif sel_type == "Category / Department":
+                            for cell in records_ws.findall(sel_old_name, in_column=3):
+                                records_ws.update_cell(cell.row, 3, "General")
+                        elif sel_type == "Action / Status":
+                            for cell in records_ws.findall(sel_old_name, in_column=10):
+                                records_ws.update_cell(cell.row, 10, "Submitted / Pending")
+                            for cell in history_ws.findall(sel_old_name, in_column=3):
+                                history_ws.update_cell(cell.row, 3, "Status Updated")
+                        clear_data_cache()
+                        st.success(f"'{sel_old_name}' ko list se delete kar diya gaya hai!")
+                        st.rerun()
