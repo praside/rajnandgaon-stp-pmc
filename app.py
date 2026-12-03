@@ -289,34 +289,56 @@ if "flash_msg" not in st.session_state:
     st.session_state.flash_msg = ""
 if "show_pwd_box" not in st.session_state:
     st.session_state.show_pwd_box = False
-if "pending_ls_save" not in st.session_state:
-    st.session_state.pending_ls_save = None
-if "pending_ls_clear" not in st.session_state:
-    st.session_state.pending_ls_clear = False
+if "pending_cookie_save" not in st.session_state:
+    st.session_state.pending_cookie_save = None
+if "pending_cookie_clear" not in st.session_state:
+    st.session_state.pending_cookie_clear = False
 
-# Keep URL clean without any login query parameters
+# Keep URL completely clean (shared links will never auto-login another user)
 if st.query_params:
     st.query_params.clear()
 
-if st.session_state.pending_ls_save:
-    save_u, save_s = st.session_state.pending_ls_save
-    st.session_state.pending_ls_save = None
+# Restore login session seamlessly from device browser cookie on F5 / Refresh
+if not st.session_state.authenticated and not st.session_state.pending_cookie_clear:
+    try:
+        ck_u = urllib.parse.unquote(str(st.context.cookies.get("pmc_stp_u", ""))).strip()
+        ck_s = str(st.context.cookies.get("pmc_stp_s", "")).strip()
+        if ck_u and ck_s and not df_users.empty:
+            matched = df_users[df_users["ID"].astype(str).str.strip().str.lower() == ck_u.lower()]
+            if not matched.empty:
+                u_row = matched.iloc[0]
+                exact_uid = str(u_row["ID"]).strip()
+                expected_sig = make_session_sig(exact_uid, str(u_row["Password"]).strip())
+                if ck_s == expected_sig:
+                    st.session_state.authenticated = True
+                    st.session_state.operator_name = exact_uid
+                    st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
+    except Exception:
+        pass
+
+# Set or clear device cookie on top-level document without reload
+if st.session_state.pending_cookie_save:
+    save_u, save_s = st.session_state.pending_cookie_save
+    st.session_state.pending_cookie_save = None
+    enc_u = urllib.parse.quote(save_u)
     components.html(f"""
     <script>
     try {{
-        localStorage.setItem("pmc_stp_u", {save_u!r});
-        localStorage.setItem("pmc_stp_s", {save_s!r});
+        const targetDoc = window.parent ? window.parent.document : document;
+        targetDoc.cookie = "pmc_stp_u={enc_u}; path=/; max-age=86400; SameSite=Lax";
+        targetDoc.cookie = "pmc_stp_s={save_s}; path=/; max-age=86400; SameSite=Lax";
     }} catch (e) {{}}
     </script>
     """, height=0)
 
-if st.session_state.pending_ls_clear:
-    st.session_state.pending_ls_clear = False
+if st.session_state.pending_cookie_clear:
+    st.session_state.pending_cookie_clear = False
     components.html("""
     <script>
     try {
-        localStorage.removeItem("pmc_stp_u");
-        localStorage.removeItem("pmc_stp_s");
+        const targetDoc = window.parent ? window.parent.document : document;
+        targetDoc.cookie = "pmc_stp_u=; path=/; max-age=0; SameSite=Lax";
+        targetDoc.cookie = "pmc_stp_s=; path=/; max-age=0; SameSite=Lax";
     } catch (e) {}
     </script>
     """, height=0)
@@ -355,7 +377,7 @@ if not st.session_state.authenticated:
                             st.session_state.authenticated = True
                             st.session_state.operator_name = exact_uid
                             st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
-                            st.session_state.pending_ls_save = (exact_uid, make_session_sig(exact_uid, stored_pwd))
+                            st.session_state.pending_cookie_save = (exact_uid, make_session_sig(exact_uid, stored_pwd))
                             st.rerun()
                         else:
                             st.error("Galat Password! Apna personal password dalein.")
@@ -439,7 +461,6 @@ df_rec = raw_r.copy()
 df_hist = raw_h.copy()
 df_mast = raw_m.copy()
 
-# Always ensure computed helper columns exist with safe default values
 if not df_rec.empty:
     df_rec["Rem_Days_Int"] = 5
     df_rec["Rem_Count_Int"] = 0
@@ -594,7 +615,7 @@ with h4:
         st.session_state.operator_name = ""
         st.session_state.user_role = "Engineer"
         st.session_state.show_pwd_box = False
-        st.session_state.pending_ls_clear = True
+        st.session_state.pending_cookie_clear = True
         st.rerun()
 
 # Self-Service Change Password Box
@@ -644,7 +665,7 @@ if st.session_state.show_pwd_box:
                         clean_new_pwd = new_pwd_in.strip()
                         users_ws.update_cell(target_row, pwd_col_idx + 1, clean_new_pwd)
                         load_users_cached.clear()
-                        st.session_state.pending_ls_save = (st.session_state.operator_name, make_session_sig(st.session_state.operator_name, clean_new_pwd))
+                        st.session_state.pending_cookie_save = (st.session_state.operator_name, make_session_sig(st.session_state.operator_name, clean_new_pwd))
                         st.session_state.show_pwd_box = False
                         st.session_state.flash_msg = f"✅ {st.session_state.operator_name} Sir, aapka naya password Google Sheet mein update ho gaya hai!"
                         st.rerun()
