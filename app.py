@@ -15,12 +15,12 @@ st.set_page_config(page_title="Rajnandgaon STP - PMC Control Room", layout="wide
 def now_ist():
     return datetime.now(ZoneInfo("Asia/Kolkata"))
 
-# Server-side active session registry (persists across reruns & refreshes of the same container)
+# Server-side active session store (persists across refreshes in same container)
 @st.cache_resource
 def get_session_store():
     return {
         "salt": secrets.token_hex(16),
-        "sessions": {}  # token -> {"uid": exact_uid, "role": role, "pwd_hash": hash}
+        "sessions": {}  # sid -> {"uid": exact_uid, "pwd_hash": digest}
     }
 
 SESSION_STORE = get_session_store()
@@ -28,33 +28,32 @@ SESSION_STORE = get_session_store()
 def _pwd_digest(pwd):
     return hashlib.sha256(f"{str(pwd).strip()}::{SESSION_STORE['salt']}".encode()).hexdigest()
 
-def create_server_session(uid, pwd, role):
-    token = secrets.token_urlsafe(24)
-    SESSION_STORE["sessions"][token] = {
+def create_session_id(uid, pwd):
+    sid = secrets.token_urlsafe(18)
+    SESSION_STORE["sessions"][sid] = {
         "uid": str(uid).strip(),
-        "role": str(role).strip(),
         "pwd_hash": _pwd_digest(pwd)
     }
-    return token
+    return sid
 
-def validate_server_session(token, df_u):
-    if not token:
+def verify_session_id(sid, df_u):
+    if not sid:
         return None
-    rec = SESSION_STORE["sessions"].get(token)
+    rec = SESSION_STORE["sessions"].get(sid)
     if not rec or df_u is None or df_u.empty:
         return None
     matched = df_u[df_u["ID"].astype(str).str.strip().str.lower() == rec["uid"].lower()]
     if matched.empty:
         return None
-    current_pwd = str(matched.iloc[0]["Password"]).strip()
-    if _pwd_digest(current_pwd) != rec["pwd_hash"]:
+    stored_pwd = str(matched.iloc[0]["Password"]).strip()
+    if _pwd_digest(stored_pwd) != rec["pwd_hash"]:
         return None
     exact_uid = str(matched.iloc[0]["ID"]).strip()
     return exact_uid, resolve_user_role(exact_uid, matched.iloc[0]["Role"])
 
-def revoke_server_session(token):
-    if token and token in SESSION_STORE["sessions"]:
-        SESSION_STORE["sessions"].pop(token, None)
+def drop_session_id(sid):
+    if sid and sid in SESSION_STORE["sessions"]:
+        SESSION_STORE["sessions"].pop(sid, None)
 
 # Modern Command-Center SaaS Styling (Light & Dark Mode Ready)
 st.markdown("""
@@ -314,86 +313,31 @@ if "operator_name" not in st.session_state:
     st.session_state.operator_name = ""
 if "user_role" not in st.session_state:
     st.session_state.user_role = "Engineer"
-if "session_token" not in st.session_state:
-    st.session_state.session_token = ""
+if "active_sid" not in st.session_state:
+    st.session_state.active_sid = ""
 if "active_tab" not in st.session_state:
     st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
 if "flash_msg" not in st.session_state:
     st.session_state.flash_msg = ""
 if "show_pwd_box" not in st.session_state:
     st.session_state.show_pwd_box = False
-if "pending_ss_save" not in st.session_state:
-    st.session_state.pending_ss_save = ""
-if "pending_ss_clear" not in st.session_state:
-    st.session_state.pending_ss_clear = False
-if "ss_probe_done" not in st.session_state:
-    st.session_state.ss_probe_done = False
 
-# Re-validate existing authenticated session against latest Users sheet
-if st.session_state.authenticated and st.session_state.session_token:
-    validated = validate_server_session(st.session_state.session_token, df_users)
-    if validated:
-        st.session_state.operator_name, st.session_state.user_role = validated
-    else:
-        st.session_state.authenticated = False
-        st.session_state.operator_name = ""
-        st.session_state.user_role = "Engineer"
-        st.session_state.session_token = ""
-
-# Handle one-time sessionStorage token handoff after refresh without keeping token in URL
-q_sid = st.query_params.get("_sid", "").strip()
-if q_sid:
-    # Remove _sid from URL immediately so shared URLs never carry a session token
-    del st.query_params["_sid"]
-    if not st.session_state.authenticated and q_sid != "__NONE__":
-        validated = validate_server_session(q_sid, df_users)
-        if validated:
+# Restore login session across page refreshes via verified server session ID
+if not st.session_state.authenticated:
+    q_sid = str(st.query_params.get("sid", "")).strip()
+    if q_sid:
+        verified = verify_session_id(q_sid, df_users)
+        if verified:
             st.session_state.authenticated = True
-            st.session_state.operator_name, st.session_state.user_role = validated
-            st.session_state.session_token = q_sid
-elif not st.session_state.authenticated and not st.session_state.ss_probe_done and not st.session_state.pending_ss_clear:
-    st.session_state.ss_probe_done = True
-    components.html("""
-    <script>
-    (function() {
-        try {
-            const w = window.parent || window;
-            const sid = sessionStorage.getItem("pmc_stp_sid") || "";
-            if (sid) {
-                const url = new URL(w.location.href);
-                if (url.searchParams.get("_sid") !== sid) {
-                    url.searchParams.set("_sid", sid);
-                    w.location.replace(url.toString());
-                }
-            }
-        } catch (e) {}
-    })();
-    </script>
-    """, height=0)
-
-# Write or clear sessionStorage token in current tab
-if st.session_state.pending_ss_save:
-    save_sid = st.session_state.pending_ss_save
-    st.session_state.pending_ss_save = ""
-    components.html(f"""
-    <script>
-    try {{
-        const w = window.parent || window;
-        w.sessionStorage.setItem("pmc_stp_sid", {save_sid!r});
-    }} catch (e) {{}}
-    </script>
-    """, height=0)
-
-if st.session_state.pending_ss_clear:
-    st.session_state.pending_ss_clear = False
-    components.html("""
-    <script>
-    try {
-        const w = window.parent || window;
-        w.sessionStorage.removeItem("pmc_stp_sid");
-    } catch (e) {}
-    </script>
-    """, height=0)
+            st.session_state.operator_name, st.session_state.user_role = verified
+            st.session_state.active_sid = q_sid
+else:
+    if st.session_state.active_sid:
+        verified = verify_session_id(st.session_state.active_sid, df_users)
+        if verified:
+            st.session_state.operator_name, st.session_state.user_role = verified
+            if st.query_params.get("sid") != st.session_state.active_sid:
+                st.query_params["sid"] = st.session_state.active_sid
 
 # Text-Input ID & Individual Password Login Screen
 if not st.session_state.authenticated:
@@ -426,14 +370,12 @@ if not st.session_state.authenticated:
                         stored_pwd = str(u_row["Password"]).strip()
                         if pwd == stored_pwd:
                             exact_uid = str(u_row["ID"]).strip()
-                            resolved_role = resolve_user_role(exact_uid, u_row["Role"])
-                            tok = create_server_session(exact_uid, stored_pwd, resolved_role)
+                            sid = create_session_id(exact_uid, stored_pwd)
                             st.session_state.authenticated = True
                             st.session_state.operator_name = exact_uid
-                            st.session_state.user_role = resolved_role
-                            st.session_state.session_token = tok
-                            st.session_state.pending_ss_save = tok
-                            st.session_state.ss_probe_done = True
+                            st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
+                            st.session_state.active_sid = sid
+                            st.query_params["sid"] = sid
                             st.rerun()
                         else:
                             st.error("Galat Password! Apna personal password dalein.")
@@ -667,14 +609,13 @@ with h3:
 with h4:
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     if st.button("🔒 Logout", use_container_width=True):
-        revoke_server_session(st.session_state.session_token)
+        drop_session_id(st.session_state.active_sid)
         st.session_state.authenticated = False
         st.session_state.operator_name = ""
         st.session_state.user_role = "Engineer"
-        st.session_state.session_token = ""
+        st.session_state.active_sid = ""
         st.session_state.show_pwd_box = False
-        st.session_state.pending_ss_clear = True
-        st.session_state.ss_probe_done = False
+        st.query_params.clear()
         st.rerun()
 
 # Self-Service Change Password Box
@@ -724,10 +665,10 @@ if st.session_state.show_pwd_box:
                         clean_new_pwd = new_pwd_in.strip()
                         users_ws.update_cell(target_row, pwd_col_idx + 1, clean_new_pwd)
                         load_users_cached.clear()
-                        revoke_server_session(st.session_state.session_token)
-                        new_tok = create_server_session(st.session_state.operator_name, clean_new_pwd, current_role)
-                        st.session_state.session_token = new_tok
-                        st.session_state.pending_ss_save = new_tok
+                        drop_session_id(st.session_state.active_sid)
+                        new_sid = create_session_id(st.session_state.operator_name, clean_new_pwd)
+                        st.session_state.active_sid = new_sid
+                        st.query_params["sid"] = new_sid
                         st.session_state.show_pwd_box = False
                         st.session_state.flash_msg = f"✅ {st.session_state.operator_name} Sir, aapka naya password Google Sheet mein update ho gaya hai!"
                         st.rerun()
