@@ -3,10 +3,15 @@ import pandas as pd
 import gspread
 from google.oauth2.service_account import Credentials
 from datetime import datetime
+from zoneinfo import ZoneInfo
 import urllib.parse
 import hashlib
 
 st.set_page_config(page_title="Rajnandgaon STP - PMC Control Room", layout="wide", page_icon="🏗️")
+
+# Indian Standard Time (IST) Helper
+def now_ist():
+    return datetime.now(ZoneInfo("Asia/Kolkata"))
 
 # Modern SaaS UI Styling
 st.markdown("""
@@ -34,7 +39,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Persistent Login Token Helper (Taaki refresh karne par logout na ho)
+# Persistent Login Token Helper
 def make_token(pwd):
     return hashlib.sha256(pwd.encode()).hexdigest()[:16]
 
@@ -45,7 +50,6 @@ if "authenticated" not in st.session_state:
 if "operator_name" not in st.session_state:
     st.session_state.operator_name = ""
 
-# Check URL parameters if page was refreshed
 if not st.session_state.authenticated:
     if st.query_params.get("auth") == valid_token and st.query_params.get("op"):
         st.session_state.authenticated = True
@@ -130,13 +134,14 @@ with h2:
         st.query_params.clear()
         st.rerun()
 
-# Calculate Reminders & Escalation
+# Calculate Reminders & Escalation (Supports both Date and Date+Time strings)
 total_cnt = len(df_rec)
 pending_cnt = 0
 approved_cnt = 0
 overdue_list = []
 
 if not df_rec.empty:
+    today_naive = now_ist().replace(tzinfo=None)
     for idx, row in df_rec.iterrows():
         rem_days = int(row["Reminder_Days"]) if str(row["Reminder_Days"]).isdigit() else 5
         rem_cnt = int(row["Reminder_Count"]) if str(row["Reminder_Count"]).isdigit() else 0
@@ -149,8 +154,10 @@ if not df_rec.empty:
         elif row["Status"] != "Rejected":
             pending_cnt += 1
             try:
-                ref_date = str(row["Last_Action_Date"]) if row["Last_Action_Date"] else str(row["Issue_Date"])
-                days = max(0, (datetime.now() - datetime.strptime(ref_date, "%Y-%m-%d")).days)
+                ref_raw = str(row["Last_Action_Date"]).strip() if str(row["Last_Action_Date"]).strip() else str(row["Issue_Date"]).strip()
+                # Extract YYYY-MM-DD part even if time is attached
+                date_only_part = ref_raw[:10]
+                days = max(0, (today_naive - datetime.strptime(date_only_part, "%Y-%m-%d")).days)
                 df_rec.at[idx, "Days_Elapsed"] = days
                 if days >= rem_days:
                     df_rec.at[idx, "Is_Overdue"] = True
@@ -237,13 +244,12 @@ with tab1:
                       f"*Dept:* {row['Category_Dept']}\n"
                       f"*Letter No:* {row['Letter_No']}\n"
                       f"*Subject:* {row['Subject']}\n"
-                      f"*Current Status:* {row['Status']} (Pending: {int(row['Days_Elapsed'])} days)\n"
+                      f"*Current Status:* {row['Status']} (Last Update: {row['Last_Action_Date']})\n"
                       f"*Details:* {row['Extra_Details']}")
             wa_url = f"https://wa.me/?text={urllib.parse.quote(wa_msg)}"
 
             col_exp, col_wa = st.columns([4, 1])
             with col_exp:
-                # Yahan File / Subject ka naam aur Ref No dikhega
                 with st.expander(f"📂 {row['Subject']} ({row['Letter_No']}) — Timeline & Document"):
                     if row["Drive_Link"]:
                         st.markdown(f"📎 **[Scanned Letter / Document Kholne Ke Liye Yahan Click Karein]({row['Drive_Link']})**")
@@ -279,7 +285,7 @@ with tab2:
 
         c4, c5, c6 = st.columns(3)
         l_no = c4.text_input("Letter / File / Drawing Reference No *")
-        i_date = c5.date_input("Submission / Issue Date", datetime.now())
+        i_date = c5.date_input("Submission / Issue Date", now_ist().date())
         rem_days = c6.number_input("Reminder Kitne Din Baad Chahiye? *", min_value=1, max_value=90, value=5, step=1)
 
         subj = st.text_input("File / Subject Ka Naam *")
@@ -292,10 +298,13 @@ with tab2:
                 st.error("Letter No aur File/Subject ka naam bharna zaroori hai!")
             else:
                 new_id = 1 if df_rec.empty else int(df_rec["ID"].max()) + 1
-                d_str = i_date.strftime("%Y-%m-%d")
-                records_ws.append_row([new_id, comp, final_cat, l_no, subj, extra_det, d_str, int(rem_days), 0, "Submitted / Pending", prio, d_str, d_link, st.session_state.operator_name])
-                history_ws.append_row([new_id, d_str, "Letter / Case Initiated", f"Submitted with {rem_days}-day reminder. {extra_det}", st.session_state.operator_name])
-                st.success(f"Record #{new_id} save ho gaya!")
+                curr_time_str = now_ist().strftime("%I:%M %p")
+                d_str_only = i_date.strftime("%Y-%m-%d")
+                d_str_with_time = f"{d_str_only} ({curr_time_str})"
+                
+                records_ws.append_row([new_id, comp, final_cat, l_no, subj, extra_det, d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link, st.session_state.operator_name])
+                history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"Submitted with {rem_days}-day reminder. {extra_det}", st.session_state.operator_name])
+                st.success(f"Record #{new_id} save ho gaya! ({d_str_with_time})")
                 st.rerun()
 
 # TAB 3: UPDATE ACTION OR SEND REVISE LETTER
@@ -320,7 +329,7 @@ with tab3:
                 "Approved / Closed (Kaam Pura Hua)",
                 "Rejected"
             ])
-            u_date = c2.date_input("Action / Letter Date", datetime.now())
+            u_date = c2.date_input("Action / Letter Date", now_ist().date())
             new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (Days)", min_value=1, max_value=90, value=int(sel_curr["Reminder_Days"]) if str(sel_curr["Reminder_Days"]).isdigit() else 5, step=1)
 
             rev_letter_no = st.text_input("Naya Revise Letter No (Agar Revise/Reminder letter bhej rahe hain toh likhein):")
@@ -330,7 +339,9 @@ with tab3:
                 if not u_rem:
                     st.error("Details likhna zaroori hai!")
                 else:
-                    d_str = u_date.strftime("%Y-%m-%d")
+                    curr_time_str = now_ist().strftime("%I:%M %p")
+                    d_str_with_time = f"{u_date.strftime('%Y-%m-%d')} ({curr_time_str})"
+                    
                     cell = records_ws.find(str(upd_id), in_column=1)
                     is_revise = "Revise" in action_type
                     new_rem_cnt = curr_rem_cnt + 1 if is_revise else curr_rem_cnt
@@ -339,12 +350,12 @@ with tab3:
                     records_ws.update_cell(cell.row, 8, int(new_rem_days))
                     records_ws.update_cell(cell.row, 9, int(new_rem_cnt))
                     records_ws.update_cell(cell.row, 10, clean_status)
-                    records_ws.update_cell(cell.row, 12, d_str)
+                    records_ws.update_cell(cell.row, 12, d_str_with_time)
                     records_ws.update_cell(cell.row, 14, st.session_state.operator_name)
 
                     stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
-                    history_ws.append_row([upd_id, d_str, stage_label, u_rem, st.session_state.operator_name])
-                    st.success("Timeline update ho gayi!")
+                    history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem, st.session_state.operator_name])
+                    st.success(f"Timeline update ho gayi! ({d_str_with_time})")
                     st.rerun()
 
 # TAB 4: DEPT SUMMARY & AUTO REVISE LETTER DRAFT GENERATOR
@@ -366,7 +377,7 @@ with tab4:
                 st.success("Sabhi cases approved/closed hain!")
 
             csv_data = df_rec.to_csv(index=False).encode("utf-8")
-            st.download_button("📥 Download Weekly Review Report (Excel/CSV)", data=csv_data, file_name=f"Rajnandgaon_STP_Report_{datetime.now().strftime('%Y%m%d')}.csv", mime="text/csv", type="primary")
+            st.download_button("📥 Download Weekly Review Report (Excel/CSV)", data=csv_data, file_name=f"Rajnandgaon_STP_Report_{now_ist().strftime('%Y%m%d')}.csv", mime="text/csv", type="primary")
 
         with col_right:
             st.markdown("#### 📝 1-Click Revise / Reminder Letter Draft")
@@ -383,12 +394,4 @@ Sub: REMINDER-{rem_num} — {d_row['Subject']} ({d_row['Component']})
 Ref: Our earlier office letter no. {d_row['Letter_No']} dated {d_row['Issue_Date']}
 
 Sir/Madam,
-With reference to the subject cited above under the project "CONSTRUCTION, TESTING, COMMISSIONING OF ALL THE COMPONENTS OF RAJNANDGAON SEWAGE MASTER PLAN WITH 15 YEARS O&M", we would like to draw your kind attention that the requisite clearance/action regarding {d_row['Subject']} ({d_row['Extra_Details']}) is still awaited from your good office.
-
-Since the project work is time-bound and critical in nature, it is humbly requested to kindly accord necessary approval / action at the earliest.
-
-Thanking you,
-Yours faithfully,
-Project Management Consultant (PMC)
-Rajnandgaon Sewage Master Plan"""
-            st.text_area("Copy karke Letterhead par print karein:", value=letter_draft, height=310)
+With reference to the subject cited above under the project "CONSTRUCTION, TESTING, COMMISSIONING OF ALL THE COMPONENTS OF RAJNANDGAON SEWAGE MASTER PLAN WITH 15 YEARS
