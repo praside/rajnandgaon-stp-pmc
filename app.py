@@ -164,7 +164,6 @@ if not df_rec.empty:
                 days = max(0, (today_naive - datetime.strptime(date_only_part, "%Y-%m-%d")).days)
                 df_rec.at[idx, "Days_Elapsed"] = days
 
-                # 5 din ya usse zyada bina update ke -> No Action, warna In Progress
                 if days >= 5:
                     no_action_cnt += 1
                     df_rec.at[idx, "Is_No_Action"] = True
@@ -187,7 +186,7 @@ if not df_rec.empty:
             df_rec.at[idx, "Is_Overdue"] = False
             df_rec.at[idx, "Is_No_Action"] = False
 
-# Top KPI Cards (5 Cards: Total, In Progress, No Action, Revise Due, Approved)
+# Top KPI Cards
 k1, k2, k3, k4, k5 = st.columns(5)
 k1.markdown(f"<div class='metric-card'><h4>📄 Total Cases</h4><h2>{total_cnt}</h2></div>", unsafe_allow_html=True)
 k2.markdown(f"<div class='metric-card' style='border-color:#3b82f6;'><h4>⏳ In Progress</h4><h2 style='color:#2563eb;'>{in_progress_cnt}</h2></div>", unsafe_allow_html=True)
@@ -385,12 +384,21 @@ with tab3:
             "Approved / Closed (Kaam Pura Hua)",
             "Rejected"
         ]
-        base_clean = [a.split(" (")[0] for a in base_actions] + ["Submitted / Pending"]
+        ignored_stages = {
+            "Revise / Reminder Letter Sent",
+            "Approved / Closed",
+            "Rejected",
+            "Submitted / Pending",
+            "Letter / Case Initiated",
+            "Other"
+        }
         saved_actions = []
-        for x in df_rec["Status"].unique().tolist():
-            val = str(x).strip()
-            if val and val not in base_clean and val != "Other" and val not in saved_actions:
-                saved_actions.append(val)
+        # Read custom actions from both Records (Status) and History (Stage_Title)
+        for col_vals in [df_rec["Status"].tolist(), df_hist["Stage_Title"].tolist()]:
+            for x in col_vals:
+                val = str(x).strip()
+                if val and val not in ignored_stages and not val.startswith("Revise / Reminder Letter Sent") and val not in saved_actions:
+                    saved_actions.append(val)
 
         all_action_options = base_actions + saved_actions + ["Other"]
 
@@ -406,9 +414,10 @@ with tab3:
         else:
             new_rem_days = 0
 
+        # Show custom Action input ONLY when "Other" is selected
         custom_action = ""
         if action_type == "Other":
-            custom_action = st.text_input("Naya Action / Status Naam Likhein *", placeholder="e.g. Site Survey Completed / File Forwarded")
+            custom_action = st.text_input("Naya Action / Status Naam Likhein *", placeholder="e.g. Site Survey Completed / File Forwarded to SE", key="upd_custom_act")
 
         rev_letter_no = st.text_input("Naya Revise Letter No (Agar Revise/Reminder letter bhej rahe hain toh likhein):", key="upd_rev_no")
         u_rem = st.text_area("Action / Response Details (Kya jawab mila ya revise letter mein kya bheja?) *", key="upd_remarks")
@@ -443,7 +452,7 @@ with tab3:
 
                 stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no.strip()})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
                 history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem.strip(), st.session_state.operator_name])
-                st.success(f"Submitted! ({d_str_with_time})")
+                st.success(f"Submitted! '{clean_status}' list mein shamil ho gaya hai.")
                 st.rerun()
 
 # TAB 4: DEPT SUMMARY & AUTO REVISE LETTER DRAFT GENERATOR
