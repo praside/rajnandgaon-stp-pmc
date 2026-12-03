@@ -234,13 +234,16 @@ if overdue_list:
             esc_txt = f"Reminder #{int(r['Rem_Count_Int'])+1} Due"
             st.error(f"**#{r['ID']} [{r['Component']}] {r['Category_Dept']}** — `{r['Letter_No']}` ({r['Subject']}) | **{esc_txt}** • Beete: **{int(r['Days_Elapsed'])}/{int(r['Rem_Days_Int'])} din**")
 
-# Controlled Navigation Bar (Supports auto-switching after Save/Submit)
+# Controlled Navigation Bar
 TAB_LIST = [
     "📋 Live Tracking & WhatsApp",
     "➕ Add Any Detail / Letter",
     "📨 Update Action / Revise Letter",
-    "📊 Dept Summary & Draft Generator"
+    "📊 Dept Summary & Report"
 ]
+
+if st.session_state.active_tab not in TAB_LIST:
+    st.session_state.active_tab = TAB_LIST[0]
 
 selected_tab = st.radio(
     "Navigation",
@@ -255,7 +258,6 @@ if selected_tab != st.session_state.active_tab:
 
 st.markdown("---")
 
-# Show confirmation toast/banner if redirected after Save or Submit
 if st.session_state.flash_msg:
     st.success(st.session_state.flash_msg)
     st.session_state.flash_msg = ""
@@ -508,52 +510,22 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
                 st.rerun()
 
-# TAB 4: DEPT SUMMARY & AUTO REVISE LETTER DRAFT GENERATOR
-elif st.session_state.active_tab == "📊 Dept Summary & Draft Generator":
+# TAB 4: DEPT SUMMARY & REPORT
+elif st.session_state.active_tab == "📊 Dept Summary & Report":
     if df_rec.empty:
-        st.info("Report aur draft banane ke liye pehle records dalein.")
+        st.info("Report banane ke liye pehle records dalein.")
     else:
-        col_left, col_right = st.columns(2)
-        with col_left:
-            st.markdown("#### 📊 Department-Wise Pendency Summary")
-            pending_df = df_rec[~df_rec["Status"].isin(["Approved / Closed", "Rejected"])]
-            if not pending_df.empty:
-                summary = pending_df.groupby("Category_Dept").agg(
-                    Pending_Cases=("ID", "count"),
-                    No_Action_5d=("Is_No_Action", "sum"),
-                    Overdue_Reminders=("Is_Overdue", "sum")
-                ).reset_index()
-                st.dataframe(summary, use_container_width=True, hide_index=True)
-            else:
-                st.success("Sabhi cases approved/closed hain!")
+        st.markdown("#### 📊 Department-Wise Pendency Summary")
+        pending_df = df_rec[~df_rec["Status"].isin(["Approved / Closed", "Rejected"])]
+        if not pending_df.empty:
+            summary = pending_df.groupby("Category_Dept").agg(
+                Pending_Cases=("ID", "count"),
+                No_Action_5d=("Is_No_Action", "sum"),
+                Overdue_Reminders=("Is_Overdue", "sum")
+            ).reset_index()
+            st.dataframe(summary, use_container_width=True, hide_index=True)
+        else:
+            st.success("Sabhi cases approved/closed hain!")
 
-            csv_data = df_rec.to_csv(index=False).encode("utf-8")
-            st.download_button("📥 Download Weekly Review Report (Excel/CSV)", data=csv_data, file_name=f"Rajnandgaon_STP_Report_{now_ist().strftime('%Y%m%d')}.csv", mime="text/csv", type="primary")
-
-        with col_right:
-            st.markdown("#### 📝 1-Click Revise / Reminder Letter Draft")
-            draft_id = st.selectbox("Kis Case ka Reminder Letter Draft chahiye?", df_rec["ID"].tolist(),
-                                    format_func=lambda x: f"#{x} | {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} - {df_rec[df_rec['ID']==x]['Subject'].values[0]}")
-            d_row = df_rec[df_rec["ID"] == draft_id].iloc[0]
-            rem_num = int(d_row["Rem_Count_Int"]) + 1
-
-            draft_lines = [
-                "To,",
-                "The Competent Authority,",
-                f"{d_row['Category_Dept']}, Rajnandgaon (C.G.)",
-                "",
-                f"Sub: REMINDER-{rem_num} - {d_row['Subject']} ({d_row['Component']})",
-                f"Ref: Our earlier office letter no. {d_row['Letter_No']} dated {d_row['Issue_Date']}",
-                "",
-                "Sir/Madam,",
-                f"With reference to the subject cited above under the project CONSTRUCTION, TESTING, COMMISSIONING OF ALL THE COMPONENTS OF RAJNANDGAON SEWAGE TREATMENT PLAN WITH 15 YEARS O&M, we would like to draw your kind attention that the requisite clearance/action regarding {d_row['Subject']} ({d_row['Extra_Details']}) is still awaited from your good office.",
-                "",
-                "Since the project work is time-bound and critical in nature, it is humbly requested to kindly accord necessary approval / action at the earliest.",
-                "",
-                "Thanking you,",
-                "Yours faithfully,",
-                "Project Management Consultant (PMC)",
-                "Rajnandgaon Sewage Treatment Plan"
-            ]
-            letter_draft = "\n".join(draft_lines)
-            st.text_area("Copy karke Letterhead par print karein:", value=letter_draft, height=310)
+        csv_data = df_rec.to_csv(index=False).encode("utf-8")
+        st.download_button("📥 Download Weekly Review Report (Excel/CSV)", data=csv_data, file_name=f"Rajnandgaon_STP_Report_{now_ist().strftime('%Y%m%d')}.csv", mime="text/csv", type="primary")
