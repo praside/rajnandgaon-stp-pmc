@@ -129,6 +129,16 @@ STATUS_PROGRESS = {
     "Rejected": 100
 }
 
+BASE_COMPS = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
+IGNORED_STAGES = {
+    "Revise / Reminder Letter Sent",
+    "Approved / Closed",
+    "Rejected",
+    "Submitted / Pending",
+    "Letter / Case Initiated",
+    "Other"
+}
+
 # Top Header with Greeting & Live Ticking IST Clock
 h1, h2 = st.columns([5, 1])
 with h1:
@@ -239,7 +249,7 @@ TAB_LIST = [
     "📋 Live Tracking & WhatsApp",
     "➕ Add Any Detail / Letter",
     "📨 Update Action / Revise Letter",
-    "📊 Dept Summary & Report"
+    "🛠️ Data Correction"
 ]
 
 if st.session_state.active_tab not in TAB_LIST:
@@ -362,9 +372,8 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
 elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
     st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
     
-    base_comps = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
-    saved_comps = [str(x).strip() for x in df_rec["Component"].unique().tolist() if str(x).strip() and str(x).strip() not in base_comps and str(x).strip() != "Other"] if not df_rec.empty else []
-    all_comp_options = base_comps + saved_comps + ["Other"]
+    saved_comps = [str(x).strip() for x in df_rec["Component"].unique().tolist() if str(x).strip() and str(x).strip() not in BASE_COMPS and str(x).strip() != "Other"] if not df_rec.empty else []
+    all_comp_options = BASE_COMPS + saved_comps + ["Other"]
 
     saved_cats = []
     if not df_rec.empty:
@@ -439,19 +448,11 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
             "Approved / Closed (Kaam Pura Hua)",
             "Rejected"
         ]
-        ignored_stages = {
-            "Revise / Reminder Letter Sent",
-            "Approved / Closed",
-            "Rejected",
-            "Submitted / Pending",
-            "Letter / Case Initiated",
-            "Other"
-        }
         saved_actions = []
         for col_vals in [df_rec["Status"].tolist(), df_hist["Stage_Title"].tolist()]:
             for x in col_vals:
                 val = str(x).strip()
-                if val and val not in ignored_stages and not val.startswith("Revise / Reminder Letter Sent") and val not in saved_actions:
+                if val and val not in IGNORED_STAGES and not val.startswith("Revise / Reminder Letter Sent") and val not in saved_actions:
                     saved_actions.append(val)
 
         all_action_options = base_actions + saved_actions + ["Other"]
@@ -510,22 +511,144 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
                 st.rerun()
 
-# TAB 4: DEPT SUMMARY & REPORT
-elif st.session_state.active_tab == "📊 Dept Summary & Report":
-    if df_rec.empty:
-        st.info("Report banane ke liye pehle records dalein.")
-    else:
-        st.markdown("#### 📊 Department-Wise Pendency Summary")
-        pending_df = df_rec[~df_rec["Status"].isin(["Approved / Closed", "Rejected"])]
-        if not pending_df.empty:
-            summary = pending_df.groupby("Category_Dept").agg(
-                Pending_Cases=("ID", "count"),
-                No_Action_5d=("Is_No_Action", "sum"),
-                Overdue_Reminders=("Is_Overdue", "sum")
-            ).reset_index()
-            st.dataframe(summary, use_container_width=True, hide_index=True)
-        else:
-            st.success("Sabhi cases approved/closed hain!")
+# TAB 4: DATA CORRECTION (Manage Custom "Other" Saved Options + Audit Creator)
+elif st.session_state.active_tab == "🛠️ Data Correction":
+    st.markdown("#### 🛠️ Custom Saved Options Management (Edit / Rename / Delete)")
+    st.caption("Yahan aap 'Other' se banaye gaye sabhi custom Component, Category/Department, aur Action/Status ko dekh, rename ya delete kar sakte hain.")
 
-        csv_data = df_rec.to_csv(index=False).encode("utf-8")
-        st.download_button("📥 Download Weekly Review Report (Excel/CSV)", data=csv_data, file_name=f"Rajnandgaon_STP_Report_{now_ist().strftime('%Y%m%d')}.csv", mime="text/csv", type="primary")
+    # Collect all custom options with creator & creation date info
+    custom_items = []
+
+    if not df_rec.empty:
+        # 1. Custom Project Components
+        seen_comps = set()
+        for _, r in df_rec.iterrows():
+            c_val = str(r["Component"]).strip()
+            if c_val and c_val not in BASE_COMPS and c_val != "Other" and c_val not in seen_comps:
+                seen_comps.add(c_val)
+                # Find creator from History initiation row for this record
+                h_init = df_hist[(df_hist["Record_ID"] == r["ID"]) & (df_hist["Stage_Title"] == "Letter / Case Initiated")]
+                creator = h_init["Operator_Name"].values[0] if (not h_init.empty and str(h_init["Operator_Name"].values[0]).strip()) else str(r["Updated_By"])
+                created_dt = h_init["Update_Date"].values[0] if not h_init.empty else str(r["Issue_Date"])
+                usage_cnt = int((df_rec["Component"].astype(str).str.strip() == c_val).sum())
+                custom_items.append({
+                    "Field_Type": "Project Component",
+                    "Custom_Name": c_val,
+                    "Created_By": creator or "Unknown",
+                    "Created_On": created_dt,
+                    "Used_In_Records": usage_cnt
+                })
+
+        # 2. Custom Category / Department
+        seen_cats = set()
+        for _, r in df_rec.iterrows():
+            cat_val = str(r["Category_Dept"]).strip()
+            if cat_val and cat_val != "Other" and cat_val not in seen_cats:
+                seen_cats.add(cat_val)
+                h_init = df_hist[(df_hist["Record_ID"] == r["ID"]) & (df_hist["Stage_Title"] == "Letter / Case Initiated")]
+                creator = h_init["Operator_Name"].values[0] if (not h_init.empty and str(h_init["Operator_Name"].values[0]).strip()) else str(r["Updated_By"])
+                created_dt = h_init["Update_Date"].values[0] if not h_init.empty else str(r["Issue_Date"])
+                usage_cnt = int((df_rec["Category_Dept"].astype(str).str.strip() == cat_val).sum())
+                custom_items.append({
+                    "Field_Type": "Category / Department",
+                    "Custom_Name": cat_val,
+                    "Created_By": creator or "Unknown",
+                    "Created_On": created_dt,
+                    "Used_In_Records": usage_cnt
+                })
+
+        # 3. Custom Action / Status
+        seen_acts = set()
+        for _, h in df_hist.iterrows():
+            act_val = str(h["Stage_Title"]).strip()
+            if act_val and act_val not in IGNORED_STAGES and not act_val.startswith("Revise / Reminder Letter Sent") and act_val not in seen_acts:
+                seen_acts.add(act_val)
+                creator = str(h["Operator_Name"]).strip() if str(h["Operator_Name"]).strip() else "Unknown"
+                created_dt = str(h["Update_Date"]).strip()
+                usage_cnt = int((df_hist["Stage_Title"].astype(str).str.strip() == act_val).sum())
+                custom_items.append({
+                    "Field_Type": "Action / Status",
+                    "Custom_Name": act_val,
+                    "Created_By": creator,
+                    "Created_On": created_dt,
+                    "Used_In_Records": usage_cnt
+                })
+
+    if not custom_items:
+        st.info("Abhi tak 'Other' se koi custom Component, Category/Department, ya Action nahi banaya gaya hai.")
+    else:
+        df_custom = pd.DataFrame(custom_items)
+        st.dataframe(
+            df_custom,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Field_Type": "Field Type",
+                "Custom_Name": "Custom Saved Name",
+                "Created_By": "Created By (User)",
+                "Created_On": "Created Date & Time",
+                "Used_In_Records": "Total Usage"
+            }
+        )
+
+        st.markdown("---")
+        st.markdown("##### ✏️ Edit (Rename) ya 🗑️ Delete Karein")
+
+        col_sel1, col_sel2 = st.columns(2)
+        sel_type = col_sel1.selectbox("Field Type Chunein:", sorted(df_custom["Field_Type"].unique().tolist()), key="dc_type_sel")
+        type_options = df_custom[df_custom["Field_Type"] == sel_type]["Custom_Name"].tolist()
+        sel_old_name = col_sel2.selectbox("Kaunsa Custom Naam Edit / Delete Karna Hai?", type_options, key="dc_name_sel")
+
+        # Show creator badge for selected item
+        item_info = df_custom[(df_custom["Field_Type"] == sel_type) & (df_custom["Custom_Name"] == sel_old_name)].iloc[0]
+        st.info(f"👤 Yeh option **{item_info['Created_By']}** dwara **{item_info['Created_On']}** ko banaya gaya tha (Abhi **{item_info['Used_In_Records']}** entries mein use ho raha hai).")
+
+        act_col1, act_col2 = st.columns(2)
+
+        # RENAME SECTION
+        with act_col1:
+            st.markdown("**1. Rename / Sudhar Karein**")
+            new_renamed_val = st.text_input("Naya Sahi Naam Likhein:", value=sel_old_name, key="dc_rename_input")
+            if st.button("✏️ Update / Rename Name", type="primary", use_container_width=True):
+                clean_new = new_renamed_val.strip()
+                if not clean_new:
+                    st.error("Naya naam khali nahi ho sakta!")
+                elif clean_new == sel_old_name:
+                    st.warning("Koi badlav nahi kiya gaya hai.")
+                else:
+                    if sel_type == "Project Component":
+                        for cell in records_ws.findall(sel_old_name, in_column=2):
+                            records_ws.update_cell(cell.row, 2, clean_new)
+                    elif sel_type == "Category / Department":
+                        for cell in records_ws.findall(sel_old_name, in_column=3):
+                            records_ws.update_cell(cell.row, 3, clean_new)
+                    elif sel_type == "Action / Status":
+                        for cell in records_ws.findall(sel_old_name, in_column=10):
+                            records_ws.update_cell(cell.row, 10, clean_new)
+                        for cell in history_ws.findall(sel_old_name, in_column=3):
+                            history_ws.update_cell(cell.row, 3, clean_new)
+                    st.success(f"'{sel_old_name}' ko safaltapurvak '{clean_new}' kar diya gaya hai!")
+                    st.rerun()
+
+        # DELETE SECTION
+        with act_col2:
+            st.markdown("**2. List Se Delete Karein**")
+            st.caption("Delete karne par yeh naam dropdown list se hat jayega (aur jahan use hua hai wahan default value set ho jayegi).")
+            confirm_del = st.checkbox(f"Haan, mujhe '{sel_old_name}' delete karna hai", key="dc_confirm_chk")
+            if st.button("🗑️ Delete Custom Option", use_container_width=True):
+                if not confirm_del:
+                    st.warning("Delete karne se pehle upar checkbox par tick karein!")
+                else:
+                    if sel_type == "Project Component":
+                        for cell in records_ws.findall(sel_old_name, in_column=2):
+                            records_ws.update_cell(cell.row, 2, "15 MLD STP")
+                    elif sel_type == "Category / Department":
+                        for cell in records_ws.findall(sel_old_name, in_column=3):
+                            records_ws.update_cell(cell.row, 3, "General")
+                    elif sel_type == "Action / Status":
+                        for cell in records_ws.findall(sel_old_name, in_column=10):
+                            records_ws.update_cell(cell.row, 10, "Submitted / Pending")
+                        for cell in history_ws.findall(sel_old_name, in_column=3):
+                            history_ws.update_cell(cell.row, 3, "Status Updated")
+                    st.success(f"'{sel_old_name}' ko list se delete kar diya gaya hai!")
+                    st.rerun()
