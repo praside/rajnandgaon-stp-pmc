@@ -1,0 +1,359 @@
+import streamlit as st
+import pandas as pd
+import gspread
+from google.oauth2.service_account import Credentials
+from datetime import datetime
+import urllib.parse
+
+st.set_page_config(page_title="Rajnandgaon STP - PMC Control Room", layout="wide", page_icon="🏗️")
+
+# Modern SaaS UI Styling
+st.markdown("""
+<style>
+    .stApp { background-color: #f1f5f9; }
+    .metric-card {
+        background: white; padding: 16px; border-radius: 12px;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.06); border-left: 5px solid #2563eb;
+        text-align: center; margin-bottom: 8px;
+    }
+    .record-card {
+        background: white; padding: 20px; border-radius: 12px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 10px;
+        border: 1px solid #e2e8f0;
+    }
+    .record-card-overdue {
+        background: #fff8f8; padding: 20px; border-radius: 12px;
+        box-shadow: 0 2px 10px rgba(220,38,38,0.12); margin-bottom: 10px;
+        border: 1.5px solid #f87171;
+    }
+    .badge-high { background: #fee2e2; color: #b91c1c; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+    .badge-med { background: #fef3c7; color: #b45309; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+    .badge-low { background: #dcfce7; color: #15803d; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+    .esc-badge { background: #7f1d1d; color: white; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
+</style>
+""", unsafe_allow_html=True)
+
+# Multi-Operator Login Screen
+if "authenticated" not in st.session_state:
+    st.session_state.authenticated = False
+if "operator_name" not in st.session_state:
+    st.session_state.operator_name = ""
+
+if not st.session_state.authenticated:
+    c1, c2, c3 = st.columns([1, 2, 1])
+    with c2:
+        st.markdown("<br><br>", unsafe_allow_html=True)
+        st.title("🏗️ PMC Digital Control Room")
+        st.caption("CONSTRUCTION, TESTING, COMMISSIONING OF ALL COMPONENTS OF RAJNANDGAON SEWAGE MASTER PLAN (15 YRS O&M)")
+        op_name = st.text_input("Operator / Engineer Name (Audit Log ke liye):", placeholder="e.g. Rahul Verma")
+        pwd = st.text_input("Team Access Password:", type="password")
+        if st.button("Unlock Portal", use_container_width=True, type="primary"):
+            if not op_name.strip():
+                st.warning("Kripya apna naam dalein!")
+            elif pwd == st.secrets["APP_PASSWORD"]:
+                st.session_state.authenticated = True
+                st.session_state.operator_name = op_name.strip()
+                st.rerun()
+            else:
+                st.error("Galat Password!")
+    st.stop()
+
+# Connect Google Sheets
+@st.cache_resource
+def connect_gsheet():
+    scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
+    creds = Credentials.from_service_account_info(st.secrets["gcp_service_account"], scopes=scopes)
+    client = gspread.authorize(creds)
+    sheet = client.open("Rajnandgaon_STP_Database")
+    return sheet.worksheet("Records"), sheet.worksheet("History")
+
+records_ws, history_ws = connect_gsheet()
+
+def load_data():
+    return pd.DataFrame(records_ws.get_all_records()), pd.DataFrame(history_ws.get_all_records())
+
+df_rec, df_hist = load_data()
+
+STATUS_PROGRESS = {
+    "Submitted / Pending": 20,
+    "Revise / Reminder Letter Sent": 35,
+    "Under Review at Dept": 50,
+    "Joint Site Inspection Done": 65,
+    "Query Raised by Dept": 55,
+    "Reply Submitted": 80,
+    "Approved / Closed": 100,
+    "Rejected": 100
+}
+
+# Top Header
+h1, h2 = st.columns([5, 1])
+with h1:
+    st.markdown("## 🏗️ Rajnandgaon Sewage Master Plan (15 Yrs O&M)")
+    st.caption(f"👤 Logged in as: **{st.session_state.operator_name}** | 15 MLD STP • 26 MLD STP • Network • Clearances & Drawings")
+with h2:
+    if st.button("🔒 Logout", use_container_width=True):
+        st.session_state.authenticated = False
+        st.rerun()
+
+# Calculate Reminders & Escalation
+total_cnt = len(df_rec)
+pending_cnt = 0
+approved_cnt = 0
+overdue_list = []
+
+if not df_rec.empty:
+    for idx, row in df_rec.iterrows():
+        rem_days = int(row["Reminder_Days"]) if str(row["Reminder_Days"]).isdigit() else 5
+        rem_cnt = int(row["Reminder_Count"]) if str(row["Reminder_Count"]).isdigit() else 0
+        df_rec.at[idx, "Rem_Count_Int"] = rem_cnt
+
+        if row["Status"] == "Approved / Closed":
+            approved_cnt += 1
+            df_rec.at[idx, "Days_Elapsed"] = 0
+            df_rec.at[idx, "Is_Overdue"] = False
+        elif row["Status"] != "Rejected":
+            pending_cnt += 1
+            try:
+                ref_date = str(row["Last_Action_Date"]) if row["Last_Action_Date"] else str(row["Issue_Date"])
+                days = max(0, (datetime.now() - datetime.strptime(ref_date, "%Y-%m-%d")).days)
+                df_rec.at[idx, "Days_Elapsed"] = days
+                if days >= rem_days:
+                    df_rec.at[idx, "Is_Overdue"] = True
+                    overdue_list.append(row)
+                else:
+                    df_rec.at[idx, "Is_Overdue"] = False
+            except:
+                df_rec.at[idx, "Days_Elapsed"] = 0
+                df_rec.at[idx, "Is_Overdue"] = False
+        else:
+            df_rec.at[idx, "Days_Elapsed"] = 0
+            df_rec.at[idx, "Is_Overdue"] = False
+
+# Top KPI Cards
+k1, k2, k3, k4 = st.columns(4)
+k1.markdown(f"<div class='metric-card'><h4>📄 Total Cases</h4><h2>{total_cnt}</h2></div>", unsafe_allow_html=True)
+k2.markdown(f"<div class='metric-card' style='border-color:#f59e0b;'><h4>⏳ In Progress</h4><h2>{pending_cnt}</h2></div>", unsafe_allow_html=True)
+k3.markdown(f"<div class='metric-card' style='border-color:#dc2626;'><h4>🚨 Revise Letter Due</h4><h2 style='color:#dc2626;'>{len(overdue_list)}</h2></div>", unsafe_allow_html=True)
+k4.markdown(f"<div class='metric-card' style='border-color:#16a34a;'><h4>✅ Approved / Clear</h4><h2 style='color:#16a34a;'>{approved_cnt}</h2></div>", unsafe_allow_html=True)
+
+# Reminder Alert Banner
+if overdue_list:
+    with st.expander(f"🚨 REMINDER ALERT: {len(overdue_list)} Cases par tay samay mein action nahi hua (Revise Letter bhejein!)", expanded=True):
+        for r in overdue_list:
+            esc_txt = f"Reminder #{int(r['Rem_Count_Int'])+1} Due"
+            st.error(f"**#{r['ID']} [{r['Component']}] {r['Category_Dept']}** — `{r['Letter_No']}` ({r['Subject']}) | **{esc_txt}** • Beete: **{int(r['Days_Elapsed'])}/{r['Reminder_Days']} din**")
+
+# 4 Navigation Tabs
+tab1, tab2, tab3, tab4 = st.tabs([
+    "📋 Live Tracking & WhatsApp",
+    "➕ Add Any Detail / Letter",
+    "📨 Update Action / Revise Letter",
+    "📊 Dept Summary & Draft Generator"
+])
+
+# TAB 1: LIVE TRACKING FEED
+with tab1:
+    if df_rec.empty:
+        st.info("Abhi koi record nahi hai. 'Add Any Detail / Letter' tab se pehla record dalein.")
+    else:
+        f1, f2, f3 = st.columns([2, 1, 1])
+        search_q = f1.text_input("🔍 Search (Road, Railway, Land, Drawing, Letter No):")
+        comp_f = f2.selectbox("Component:", ["All", "15 MLD STP", "26 MLD STP", "Sewer Network", "Common / General"])
+        status_f = f3.selectbox("Filter:", ["All", "🚨 Reminder / Revise Due Only", "Pending Only", "Approved / Closed"])
+
+        filtered = df_rec.copy()
+        if comp_f != "All":
+            filtered = filtered[filtered["Component"] == comp_f]
+        if status_f == "🚨 Reminder / Revise Due Only":
+            filtered = filtered[filtered["Is_Overdue"] == True]
+        elif status_f == "Pending Only":
+            filtered = filtered[~filtered["Status"].isin(["Approved / Closed", "Rejected"])]
+        elif status_f == "Approved / Closed":
+            filtered = filtered[filtered["Status"] == "Approved / Closed"]
+        if search_q:
+            filtered = filtered[filtered.apply(lambda r: search_q.lower() in str(r).lower(), axis=1)]
+
+        for _, row in filtered.iloc[::-1].iterrows():
+            prio_cls = "badge-high" if row["Priority"] == "High" else ("badge-med" if row["Priority"] == "Medium" else "badge-low")
+            card_cls = "record-card-overdue" if row["Is_Overdue"] else "record-card"
+            prog = STATUS_PROGRESS.get(row["Status"], 20)
+            rem_cnt = int(row["Rem_Count_Int"])
+
+            esc_html = f"<span class='esc-badge'>Escalation: Reminder #{rem_cnt} Sent</span> " if rem_cnt > 0 else ""
+            rem_badge = (f"<span style='color:#dc2626;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{row['Reminder_Days']} din — Revise Letter bhejein)</span>"
+                         if row["Is_Overdue"] else f"<span style='color:#16a34a;'>⏰ Reminder: {row['Reminder_Days']} din ({int(row['Days_Elapsed'])} din beete)</span>")
+
+            st.markdown(f"""
+            <div class='{card_cls}'>
+                <div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;'>
+                    <span><b>#{row['ID']}</b> | <span style='color:#1e3a8a;font-weight:bold;'>{row['Component']}</span> • <b>{row['Category_Dept']}</b> • Ref: <code>{row['Letter_No']}</code></span>
+                    <div>{esc_html}<span class='{prio_cls}'>{row['Priority']}</span></div>
+                </div>
+                <h4 style='margin:8px 0 4px 0;'>{row['Subject']}</h4>
+                <div style='font-size:13px; color:#334155; margin-bottom:6px;'><b>Details / Location:</b> {row['Extra_Details'] or 'N/A'}</div>
+                <div style='font-size:12px; color:#475569;'>Issued: <b>{row['Issue_Date']}</b> | Last Action: <b>{row['Last_Action_Date']}</b> | Status: <b>{row['Status']}</b> | By: <i>{row['Updated_By']}</i></div>
+                <div style='font-size:13px; margin-top:4px;'>{rem_badge}</div>
+            </div>
+            """, unsafe_allow_html=True)
+            st.progress(prog / 100)
+
+            # WhatsApp Share Text
+            wa_msg = (f"*Rajnandgaon STP PMC Update*\n"
+                      f"*Component:* {row['Component']}\n"
+                      f"*Dept:* {row['Category_Dept']}\n"
+                      f"*Letter No:* {row['Letter_No']}\n"
+                      f"*Subject:* {row['Subject']}\n"
+                      f"*Current Status:* {row['Status']} (Pending: {int(row['Days_Elapsed'])} days)\n"
+                      f"*Details:* {row['Extra_Details']}")
+            wa_url = f"https://wa.me/?text={urllib.parse.quote(wa_msg)}"
+
+            col_exp, col_wa = st.columns([4, 1])
+            with col_exp:
+                with st.expander(f"📍 Delivery-Style Timeline & Document (#{row['ID']})"):
+                    if row["Drive_Link"]:
+                        st.markdown(f"📎 **[Scanned Letter / Document Kholne Ke Liye Yahan Click Karein]({row['Drive_Link']})**")
+                    item_hist = df_hist[df_hist["Record_ID"] == row["ID"]]
+                    for i, (_, h) in enumerate(item_hist.iterrows()):
+                        dot = "🟢" if i == len(item_hist) - 1 else "⚪"
+                        op_tag = f" *(by {h['Operator_Name']})*" if "Operator_Name" in h and h["Operator_Name"] else ""
+                        st.markdown(f"{dot} **{h['Update_Date']} — {h['Stage_Title']}**{op_tag}  \n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↳ *{h['Remarks']}*")
+            with col_wa:
+                st.link_button("📲 WhatsApp", wa_url, use_container_width=True)
+
+# TAB 2: ADD ANY DETAIL / LETTER
+with tab2:
+    st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
+    with st.form("add_form", clear_on_submit=True):
+        c1, c2, c3 = st.columns(3)
+        comp = c1.selectbox("Project Component *", ["15 MLD STP", "26 MLD STP", "Sewer Network", "Common / General"])
+        cat_choice = c2.selectbox("Category / Department *", [
+            "Road Clearance (PWD / NHAI)",
+            "Railway Crossing Clearance",
+            "Land Encroachment / Acquisition",
+            "RMC (Nagar Nigam)",
+            "GFC Drawing / Design Approval",
+            "Lab Test / QAP Report",
+            "Forest / Environment Clearance",
+            "CSEB (Electricity Shifting)",
+            "Contractor / EIE Correspondence",
+            "Other (Niche Custom Naam Likhein)"
+        ])
+        prio = c3.selectbox("Priority Level", ["High", "Medium", "Normal"])
+
+        custom_cat = st.text_input("Agar upar 'Other' chuna hai toh Category/Dept ka naam yahan likhein:")
+
+        c4, c5, c6 = st.columns(3)
+        l_no = c4.text_input("Letter / File / Drawing Reference No *")
+        i_date = c5.date_input("Submission / Issue Date", datetime.now())
+        rem_days = c6.number_input("Reminder Kitne Din Baad Chahiye? *", min_value=1, max_value=90, value=5, step=1)
+
+        subj = st.text_input("Subject / Main Issue *")
+        extra_det = st.text_area("Koi Bhi Extra Details (Chainage, Khasra No, Encroachment details, Officer name aadi):")
+        d_link = st.text_input("Google Drive Scanned PDF / Photo Link (Optional)")
+
+        if st.form_submit_button("✅ Save Record & Set Reminder", type="primary"):
+            final_cat = custom_cat.strip() if (cat_choice.startswith("Other") and custom_cat.strip()) else cat_choice
+            if not l_no or not subj:
+                st.error("Letter No aur Subject bharna zaroori hai!")
+            else:
+                new_id = 1 if df_rec.empty else int(df_rec["ID"].max()) + 1
+                d_str = i_date.strftime("%Y-%m-%d")
+                records_ws.append_row([new_id, comp, final_cat, l_no, subj, extra_det, d_str, int(rem_days), 0, "Submitted / Pending", prio, d_str, d_link, st.session_state.operator_name])
+                history_ws.append_row([new_id, d_str, "Letter / Case Initiated", f"Submitted with {rem_days}-day reminder. {extra_det}", st.session_state.operator_name])
+                st.success(f"Record #{new_id} save ho gaya!")
+                st.rerun()
+
+# TAB 3: UPDATE ACTION OR SEND REVISE LETTER
+with tab3:
+    if df_rec.empty:
+        st.info("Update karne ke liye koi record nahi hai.")
+    else:
+        upd_id = st.selectbox("Case / Letter Chunein:", df_rec["ID"].tolist(),
+                              format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Category_Dept'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}")
+        sel_curr = df_rec[df_rec["ID"] == upd_id].iloc[0]
+        curr_rem_cnt = int(sel_curr["Rem_Count_Int"])
+        st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent Till Date: **{curr_rem_cnt}**")
+
+        with st.form("upd_form", clear_on_submit=True):
+            c1, c2, c3 = st.columns(3)
+            action_type = c1.selectbox("Kya Action Lena Hai? *", [
+                "Revise / Reminder Letter Sent (Action nahi hone par)",
+                "Department Response Received (Jawab aaya)",
+                "Joint Site Inspection Done",
+                "Query Raised by Dept",
+                "Reply Submitted",
+                "Approved / Closed (Kaam Pura Hua)",
+                "Rejected"
+            ])
+            u_date = c2.date_input("Action / Letter Date", datetime.now())
+            new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (Days)", min_value=1, max_value=90, value=int(sel_curr["Reminder_Days"]), step=1)
+
+            rev_letter_no = st.text_input("Naya Revise Letter No (Agar Revise/Reminder letter bhej rahe hain toh likhein):")
+            u_rem = st.text_area("Action / Response Details (Kya jawab mila ya revise letter mein kya bheja?) *")
+
+            if st.form_submit_button("🔄 Update Timeline & Reset Timer", type="primary"):
+                if not u_rem:
+                    st.error("Details likhna zaroori hai!")
+                else:
+                    d_str = u_date.strftime("%Y-%m-%d")
+                    cell = records_ws.find(str(upd_id), in_column=1)
+                    is_revise = "Revise" in action_type
+                    new_rem_cnt = curr_rem_cnt + 1 if is_revise else curr_rem_cnt
+                    clean_status = "Revise / Reminder Letter Sent" if is_revise else ("Approved / Closed" if "Approved" in action_type else action_type.split(" (")[0])
+
+                    records_ws.update_cell(cell.row, 8, int(new_rem_days))
+                    records_ws.update_cell(cell.row, 9, int(new_rem_cnt))
+                    records_ws.update_cell(cell.row, 10, clean_status)
+                    records_ws.update_cell(cell.row, 12, d_str)
+                    records_ws.update_cell(cell.row, 14, st.session_state.operator_name)
+
+                    stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
+                    history_ws.append_row([upd_id, d_str, stage_label, u_rem, st.session_state.operator_name])
+                    st.success("Timeline update ho gayi!")
+                    st.rerun()
+
+# TAB 4: DEPT SUMMARY & AUTO REVISE LETTER DRAFT GENERATOR
+with tab4:
+    if df_rec.empty:
+        st.info("Report aur draft banane ke liye pehle records dalein.")
+    else:
+        col_left, col_right = st.columns(2)
+        with col_left:
+            st.markdown("#### 📊 Department-Wise Pendency Summary")
+            pending_df = df_rec[~df_rec["Status"].isin(["Approved / Closed", "Rejected"])]
+            if not pending_df.empty:
+                summary = pending_df.groupby("Category_Dept").agg(
+                    Pending_Cases=("ID", "count"),
+                    Overdue_Reminders=("Is_Overdue", "sum")
+                ).reset_index()
+                st.dataframe(summary, use_container_width=True, hide_index=True)
+            else:
+                st.success("Sabhi cases approved/closed hain!")
+
+            csv_data = df_rec.to_csv(index=False).encode("utf-8")
+            st.download_button("📥 Download Weekly Review Report (Excel/CSV)", data=csv_data, file_name=f"Rajnandgaon_STP_Report_{datetime.now().strftime('%Y%m%d')}.csv", mime="text/csv", type="primary")
+
+        with col_right:
+            st.markdown("#### 📝 1-Click Revise / Reminder Letter Draft")
+            draft_id = st.selectbox("Kis Case ka Reminder Letter Draft chahiye?", df_rec["ID"].tolist(),
+                                    format_func=lambda x: f"#{x} | {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} - {df_rec[df_rec['ID']==x]['Subject'].values[0]}")
+            d_row = df_rec[df_rec["ID"] == draft_id].iloc[0]
+            rem_num = int(d_row["Rem_Count_Int"]) + 1
+
+            letter_draft = f"""To,
+The Competent Authority,
+{d_row['Category_Dept']}, Rajnandgaon (C.G.)
+
+Sub: REMINDER-{rem_num} — {d_row['Subject']} ({d_row['Component']})
+Ref: Our earlier office letter no. {d_row['Letter_No']} dated {d_row['Issue_Date']}
+
+Sir/Madam,
+With reference to the subject cited above under the project "CONSTRUCTION, TESTING, COMMISSIONING OF ALL THE COMPONENTS OF RAJNANDGAON SEWAGE MASTER PLAN WITH 15 YEARS O&M", we would like to draw your kind attention that the requisite clearance/action regarding {d_row['Subject']} ({d_row['Extra_Details']}) is still awaited from your good office.
+
+Since the project work is time-bound and critical in nature, it is humbly requested to kindly accord necessary approval / action at the earliest.
+
+Thanking you,
+Yours faithfully,
+Project Management Consultant (PMC)
+Rajnandgaon Sewage Master Plan"""
+            st.text_area("Copy karke Letterhead par print karein:", value=letter_draft, height=310)
