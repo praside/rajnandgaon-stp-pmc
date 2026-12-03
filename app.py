@@ -129,7 +129,7 @@ if not st.session_state.authenticated:
                 st.session_state.operator_name = exact_uid
                 st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
 
-# Text-Input ID & Individual Password Login Screen
+# Text-Input ID & Individual Password Login Screen (Supports pressing Enter to Login)
 if not st.session_state.authenticated:
     c1, c2, c3 = st.columns([1, 2, 1])
     with c2:
@@ -137,31 +137,33 @@ if not st.session_state.authenticated:
         st.title("🏗️ PMC Digital Control Room")
         st.caption("CONSTRUCTION, TESTING, COMMISSIONING OF ALL COMPONENTS OF RAJNANDGAON SEWAGE TREATMENT PLAN (15 YRS O&M)")
         
-        op_id = st.text_input("ID", placeholder="Apna User ID likhein")
-        pwd = st.text_input("Password", type="password", placeholder="Apna Password likhein")
-        
-        if st.button("Unlock Portal", use_container_width=True, type="primary"):
-            if not op_id.strip():
-                st.warning("Kripya apna ID likhein!")
-            elif not pwd:
-                st.warning("Kripya Password likhein!")
-            else:
-                matched = df_users[df_users["ID"].astype(str).str.strip().str.lower() == op_id.strip().lower()]
-                if matched.empty:
-                    st.error("Galat ID! Kripya sahi User ID dalein.")
+        with st.form("login_form", clear_on_submit=False):
+            op_id = st.text_input("ID", placeholder="Apna User ID likhein")
+            pwd = st.text_input("Password", type="password", placeholder="Apna Password likhein")
+            submitted = st.form_submit_button("Login", use_container_width=True, type="primary")
+            
+            if submitted:
+                if not op_id.strip():
+                    st.warning("Kripya apna ID likhein!")
+                elif not pwd:
+                    st.warning("Kripya Password likhein!")
                 else:
-                    u_row = matched.iloc[0]
-                    stored_pwd = str(u_row["Password"]).strip()
-                    if pwd == stored_pwd:
-                        exact_uid = str(u_row["ID"]).strip()
-                        st.session_state.authenticated = True
-                        st.session_state.operator_name = exact_uid
-                        st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
-                        st.query_params["auth"] = make_user_token(exact_uid, stored_pwd)
-                        st.query_params["op"] = exact_uid
-                        st.rerun()
+                    matched = df_users[df_users["ID"].astype(str).str.strip().str.lower() == op_id.strip().lower()]
+                    if matched.empty:
+                        st.error("Galat ID! Kripya sahi User ID dalein.")
                     else:
-                        st.error("Galat Password! Apna personal password dalein.")
+                        u_row = matched.iloc[0]
+                        stored_pwd = str(u_row["Password"]).strip()
+                        if pwd == stored_pwd:
+                            exact_uid = str(u_row["ID"]).strip()
+                            st.session_state.authenticated = True
+                            st.session_state.operator_name = exact_uid
+                            st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
+                            st.query_params["auth"] = make_user_token(exact_uid, stored_pwd)
+                            st.query_params["op"] = exact_uid
+                            st.rerun()
+                        else:
+                            st.error("Galat Password! Apna personal password dalein.")
     st.stop()
 
 BASE_COMPS = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
@@ -386,7 +388,6 @@ if overdue_list:
             st.error(f"**#{r['ID']} [{r['Component']}] {r['Category_Dept']}** — `{r['Letter_No']}` ({r['Subject']}) | **{esc_txt}** • Beete: **{int(r['Days_Elapsed'])}/{int(r['Rem_Days_Int'])} din**")
 
 # Role-Based Navigation Bar
-# Admin: All 4 tabs | Operator: First 3 tabs | Engineer (default): Only Live Tracking & WhatsApp
 if current_role == "Admin":
     TAB_LIST = [
         "📋 Live Tracking & WhatsApp",
