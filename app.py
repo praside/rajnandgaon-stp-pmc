@@ -18,11 +18,6 @@ def now_ist():
 st.markdown("""
 <style>
     .stApp { background-color: #f1f5f9; }
-    .metric-card {
-        background: white; padding: 14px; border-radius: 12px;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.06); border-left: 5px solid #2563eb;
-        text-align: center; margin-bottom: 8px;
-    }
     .record-card {
         background: white; padding: 20px; border-radius: 12px;
         box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 10px;
@@ -43,6 +38,16 @@ st.markdown("""
     .badge-low { background: #dcfce7; color: #15803d; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; }
     .esc-badge { background: #7f1d1d; color: white; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
     .noact-badge { background: #d97706; color: white; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
+    /* Style KPI Buttons to look like crisp cards */
+    div[data-testid="stHorizontalBlock"] button[kind="secondary"],
+    div[data-testid="stHorizontalBlock"] button[kind="primary"] {
+        height: auto !important;
+        padding: 12px 8px !important;
+        border-radius: 12px !important;
+        font-weight: 700 !important;
+        white-space: pre-line !important;
+        line-height: 1.4 !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -56,6 +61,8 @@ if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "operator_name" not in st.session_state:
     st.session_state.operator_name = ""
+if "active_kpi_filter" not in st.session_state:
+    st.session_state.active_kpi_filter = "All"
 
 if not st.session_state.authenticated:
     if st.query_params.get("auth") == valid_token and st.query_params.get("op"):
@@ -215,13 +222,65 @@ if not df_rec.empty:
             df_rec.at[idx, "Is_Overdue"] = False
             df_rec.at[idx, "Is_No_Action"] = False
 
-# Top KPI Cards
+# Clickable Top KPI Filter Cards
+FILTER_OPTIONS = [
+    "All",
+    "⏳ In Progress (< 5 Days)",
+    "⚠️ No Action (5+ Days)",
+    "🚨 Reminder / Revise Due Only",
+    "Approved / Closed"
+]
+
+def set_kpi_filter(val):
+    st.session_state.active_kpi_filter = val
+    st.session_state.tab1_status_select = val
+
 k1, k2, k3, k4, k5 = st.columns(5)
-k1.markdown(f"<div class='metric-card'><h4>📄 Total Cases</h4><h2>{total_cnt}</h2></div>", unsafe_allow_html=True)
-k2.markdown(f"<div class='metric-card' style='border-color:#3b82f6;'><h4>⏳ In Progress</h4><h2 style='color:#2563eb;'>{in_progress_cnt}</h2></div>", unsafe_allow_html=True)
-k3.markdown(f"<div class='metric-card' style='border-color:#d97706;'><h4>⚠️ No Action (5d+)</h4><h2 style='color:#d97706;'>{no_action_cnt}</h2></div>", unsafe_allow_html=True)
-k4.markdown(f"<div class='metric-card' style='border-color:#dc2626;'><h4>🚨 Revise Due</h4><h2 style='color:#dc2626;'>{len(overdue_list)}</h2></div>", unsafe_allow_html=True)
-k5.markdown(f"<div class='metric-card' style='border-color:#16a34a;'><h4>✅ Approved</h4><h2 style='color:#16a34a;'>{approved_cnt}</h2></div>", unsafe_allow_html=True)
+with k1:
+    st.button(
+        f"📄 Total Cases\n{total_cnt}",
+        use_container_width=True,
+        type="primary" if st.session_state.active_kpi_filter == "All" else "secondary",
+        on_click=set_kpi_filter,
+        args=("All",),
+        key="kpi_btn_all"
+    )
+with k2:
+    st.button(
+        f"⏳ In Progress\n{in_progress_cnt}",
+        use_container_width=True,
+        type="primary" if st.session_state.active_kpi_filter == "⏳ In Progress (< 5 Days)" else "secondary",
+        on_click=set_kpi_filter,
+        args=("⏳ In Progress (< 5 Days)",),
+        key="kpi_btn_inprog"
+    )
+with k3:
+    st.button(
+        f"⚠️ No Action (5d+)\n{no_action_cnt}",
+        use_container_width=True,
+        type="primary" if st.session_state.active_kpi_filter == "⚠️ No Action (5+ Days)" else "secondary",
+        on_click=set_kpi_filter,
+        args=("⚠️ No Action (5+ Days)",),
+        key="kpi_btn_noact"
+    )
+with k4:
+    st.button(
+        f"🚨 Revise Due\n{len(overdue_list)}",
+        use_container_width=True,
+        type="primary" if st.session_state.active_kpi_filter == "🚨 Reminder / Revise Due Only" else "secondary",
+        on_click=set_kpi_filter,
+        args=("🚨 Reminder / Revise Due Only",),
+        key="kpi_btn_rev"
+    )
+with k5:
+    st.button(
+        f"✅ Approved\n{approved_cnt}",
+        use_container_width=True,
+        type="primary" if st.session_state.active_kpi_filter == "Approved / Closed" else "secondary",
+        on_click=set_kpi_filter,
+        args=("Approved / Closed",),
+        key="kpi_btn_app"
+    )
 
 # Reminder Alert Banner
 if overdue_list:
@@ -243,17 +302,22 @@ with tab1:
     if df_rec.empty:
         st.info("Abhi koi record nahi hai. 'Add Any Detail / Letter' tab se pehla record dalein.")
     else:
+        if "tab1_status_select" not in st.session_state:
+            st.session_state.tab1_status_select = st.session_state.active_kpi_filter
+
+        def on_dropdown_filter_change():
+            st.session_state.active_kpi_filter = st.session_state.tab1_status_select
+
         f1, f2, f3 = st.columns([2, 1, 1])
         search_q = f1.text_input("🔍 Search (Road, Railway, Land, Drawing, Letter No):")
         comp_options_filter = ["All"] + sorted([x for x in df_rec["Component"].astype(str).unique().tolist() if x.strip()])
         comp_f = f2.selectbox("Component:", comp_options_filter)
-        status_f = f3.selectbox("Filter:", [
-            "All",
-            "⏳ In Progress (< 5 Days)",
-            "⚠️ No Action (5+ Days)",
-            "🚨 Reminder / Revise Due Only",
-            "Approved / Closed"
-        ])
+        status_f = f3.selectbox(
+            "Filter:",
+            FILTER_OPTIONS,
+            key="tab1_status_select",
+            on_change=on_dropdown_filter_change
+        )
 
         filtered = df_rec.copy()
         if comp_f != "All":
@@ -268,6 +332,9 @@ with tab1:
             filtered = filtered[filtered["Status"] == "Approved / Closed"]
         if search_q:
             filtered = filtered[filtered.apply(lambda r: search_q.lower() in str(r).lower(), axis=1)]
+
+        if filtered.empty:
+            st.warning(f"Is filter (**{status_f}**) mein abhi koi record nahi hai. Upar **📄 Total Cases** par click karke sabhi records dekhein.")
 
         for _, row in filtered.iloc[::-1].iterrows():
             prio_cls = "badge-high" if row["Priority"] == "High" else ("badge-med" if row["Priority"] == "Medium" else "badge-low")
