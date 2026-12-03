@@ -46,7 +46,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Connect Google Sheets (Records, History, Custom_Master, Users)
+# Connect Google Sheets (Cached Connection)
 @st.cache_resource
 def connect_gsheet():
     scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
@@ -71,22 +71,34 @@ def connect_gsheet():
 
 records_ws, history_ws, master_ws, users_ws = connect_gsheet()
 
-def load_users():
-    if not users_ws.row_values(1):
+# Cached Users Loader (Fast Login & Instant Reruns)
+@st.cache_data(ttl=60, show_spinner=False)
+def load_users_cached():
+    raw_vals = users_ws.get_all_values()
+    if not raw_vals:
         users_ws.append_row(["ID", "Password", "Role"])
-    df_u = pd.DataFrame(users_ws.get_all_records())
-    if "Username" in df_u.columns and "ID" not in df_u.columns:
-        df_u.rename(columns={"Username": "ID"}, inplace=True)
-    if df_u.empty or "ID" not in df_u.columns or "Password" not in df_u.columns:
         default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
         users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
-        df_u = pd.DataFrame(users_ws.get_all_records())
+        raw_vals = users_ws.get_all_values()
+
+    headers = [h.strip() for h in raw_vals[0]]
+    if "Username" in headers and "ID" not in headers:
+        headers[headers.index("Username")] = "ID"
+
+    rows = raw_vals[1:]
+    if not rows:
+        default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
+        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
+        rows = [["Admin", default_admin_pwd, "Admin"]]
+
+    padded_rows = [r + [""] * (len(headers) - len(r)) for r in rows]
+    df_u = pd.DataFrame(padded_rows, columns=headers)
     for c in ["ID", "Password", "Role"]:
         if c not in df_u.columns:
             df_u[c] = ""
     return df_u[["ID", "Password", "Role"]]
 
-df_users = load_users()
+df_users = load_users_cached()
 
 # Role Normalization: Admin -> Admin | Operator -> Operator | Anything else/blank -> Engineer
 def resolve_user_role(uid, role_val):
@@ -130,7 +142,6 @@ if not st.session_state.authenticated:
                 st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
 
 # Text-Input ID & Individual Password Login Screen
-# Pressing Enter or Tab in ID field moves focus directly to Password field
 if not st.session_state.authenticated:
     c1, c2, c3 = st.columns([1, 2, 1])
     with c2:
@@ -166,12 +177,12 @@ if not st.session_state.authenticated:
                         else:
                             st.error("Galat Password! Apna personal password dalein.")
 
-        # Focus transition: Enter or Tab on ID input moves cursor to Password input
+        # Zero-overhead focus jump from ID to Password on Enter/Tab
         components.html("""
         <script>
         (function() {
             const doc = window.parent.document;
-            function attachFocusJump() {
+            function bindJump() {
                 const idInput = doc.querySelector('input[aria-label="ID"]');
                 const pwdInput = doc.querySelector('input[aria-label="Password"]');
                 if (idInput && pwdInput && !idInput.dataset.focusBound) {
@@ -185,8 +196,9 @@ if not st.session_state.authenticated:
                     }, true);
                 }
             }
-            attachFocusJump();
-            setInterval(attachFocusJump, 300);
+            bindJump();
+            const obs = new MutationObserver(bindJump);
+            obs.observe(doc.body, { childList: true, subtree: true });
         })();
         </script>
         """, height=0)
@@ -204,35 +216,44 @@ IGNORED_STAGES = {
     "Other"
 }
 
-def load_data():
+def _parse_sheet_values(raw_vals, expected_cols, ws):
+    if not raw_vals:
+        ws.append_row(expected_cols)
+        return pd.DataFrame(columns=expected_cols)
+    headers = [h.strip() for h in raw_vals[0]]
+    rows = raw_vals[1:]
+    if not rows:
+        df_empty = pd.DataFrame(columns=headers)
+    else:
+        padded = [r + [""] * (len(headers) - len(r)) for r in rows]
+        df_empty = pd.DataFrame(padded, columns=headers)
+    for c in expected_cols:
+        if c not in df_empty.columns:
+            df_empty[c] = ""
+    return df_empty
+
+# Cached Data Loader (Eliminates API delay on every tab switch/filter)
+@st.cache_data(ttl=20, show_spinner=False)
+def load_all_sheets_cached():
     rec_cols = ["ID", "Component", "Category_Dept", "Letter_No", "Subject", "Extra_Details", "Issue_Date", "Reminder_Days", "Reminder_Count", "Status", "Priority", "Last_Action_Date", "Drive_Link", "Updated_By"]
     hist_cols = ["Record_ID", "Update_Date", "Stage_Title", "Remarks", "Operator_Name"]
     mast_cols = ["Field_Type", "Custom_Name", "Created_By", "Created_On"]
-    
-    if not records_ws.row_values(1):
-        records_ws.append_row(rec_cols)
-    if not history_ws.row_values(1):
-        history_ws.append_row(hist_cols)
-    if not master_ws.row_values(1):
-        master_ws.append_row(mast_cols)
 
-    df_r = pd.DataFrame(records_ws.get_all_records())
-    df_h = pd.DataFrame(history_ws.get_all_records())
-    df_m = pd.DataFrame(master_ws.get_all_records())
-    
-    for c in rec_cols:
-        if c not in df_r.columns:
-            df_r[c] = ""
-    for c in hist_cols:
-        if c not in df_h.columns:
-            df_h[c] = ""
-    for c in mast_cols:
-        if c not in df_m.columns:
-            df_m[c] = ""
-            
+    df_r = _parse_sheet_values(records_ws.get_all_values(), rec_cols, records_ws)
+    df_h = _parse_sheet_values(history_ws.get_all_values(), hist_cols, history_ws)
+    df_m = _parse_sheet_values(master_ws.get_all_values(), mast_cols, master_ws)
+
+    if not df_r.empty and "ID" in df_r.columns:
+        df_r["ID"] = pd.to_numeric(df_r["ID"], errors="coerce").fillna(0).astype(int)
+    if not df_h.empty and "Record_ID" in df_h.columns:
+        df_h["Record_ID"] = pd.to_numeric(df_h["Record_ID"], errors="coerce").fillna(0).astype(int)
+
     return df_r, df_h, df_m
 
-df_rec, df_hist, df_mast = load_data()
+def clear_data_cache():
+    load_all_sheets_cached.clear()
+
+df_rec, df_hist, df_mast = load_all_sheets_cached()
 
 def register_custom_master(field_type, custom_name, creator, created_on):
     clean_val = str(custom_name).strip()
@@ -249,47 +270,41 @@ def register_custom_master(field_type, custom_name, creator, created_on):
             return False
 
     master_ws.append_row([field_type, clean_val, creator, created_on])
+    clear_data_cache()
     return True
 
-# Backfill existing custom options into Custom_Master
-if not df_rec.empty:
-    existing_pairs = set()
-    if not df_mast.empty:
-        for _, m in df_mast.iterrows():
-            existing_pairs.add((str(m["Field_Type"]).strip(), str(m["Custom_Name"]).strip().lower()))
+# Run one-time backfill only once per session (not on every click)
+if "backfill_done" not in st.session_state:
+    st.session_state.backfill_done = True
+    if not df_rec.empty:
+        existing_pairs = set()
+        if not df_mast.empty:
+            for _, m in df_mast.iterrows():
+                existing_pairs.add((str(m["Field_Type"]).strip(), str(m["Custom_Name"]).strip().lower()))
 
-    need_reload = False
-    for _, r in df_rec.iterrows():
-        c_val = str(r["Component"]).strip()
-        if c_val and c_val not in BASE_COMPS and c_val != "Other" and ("Project Component", c_val.lower()) not in existing_pairs:
-            h_init = df_hist[(df_hist["Record_ID"] == r["ID"]) & (df_hist["Stage_Title"] == "Letter / Case Initiated")]
-            cr = h_init["Operator_Name"].values[0] if (not h_init.empty and str(h_init["Operator_Name"].values[0]).strip()) else str(r["Updated_By"])
-            dt = h_init["Update_Date"].values[0] if not h_init.empty else str(r["Issue_Date"])
-            master_ws.append_row(["Project Component", c_val, cr or "Unknown", dt])
-            existing_pairs.add(("Project Component", c_val.lower()))
-            need_reload = True
+        new_master_rows = []
+        for _, r in df_rec.iterrows():
+            c_val = str(r["Component"]).strip()
+            if c_val and c_val not in BASE_COMPS and c_val != "Other" and ("Project Component", c_val.lower()) not in existing_pairs:
+                new_master_rows.append(["Project Component", c_val, str(r["Updated_By"]) or "Unknown", str(r["Issue_Date"])])
+                existing_pairs.add(("Project Component", c_val.lower()))
 
-        cat_val = str(r["Category_Dept"]).strip()
-        if cat_val and cat_val not in IGNORED_STAGES and ("Category / Department", cat_val.lower()) not in existing_pairs:
-            h_init = df_hist[(df_hist["Record_ID"] == r["ID"]) & (df_hist["Stage_Title"] == "Letter / Case Initiated")]
-            cr = h_init["Operator_Name"].values[0] if (not h_init.empty and str(h_init["Operator_Name"].values[0]).strip()) else str(r["Updated_By"])
-            dt = h_init["Update_Date"].values[0] if not h_init.empty else str(r["Issue_Date"])
-            master_ws.append_row(["Category / Department", cat_val, cr or "Unknown", dt])
-            existing_pairs.add(("Category / Department", cat_val.lower()))
-            need_reload = True
+            cat_val = str(r["Category_Dept"]).strip()
+            if cat_val and cat_val not in IGNORED_STAGES and ("Category / Department", cat_val.lower()) not in existing_pairs:
+                new_master_rows.append(["Category / Department", cat_val, str(r["Updated_By"]) or "Unknown", str(r["Issue_Date"])])
+                existing_pairs.add(("Category / Department", cat_val.lower()))
 
-    if not df_hist.empty:
-        for _, h in df_hist.iterrows():
-            act_val = str(h["Stage_Title"]).strip()
-            if act_val and act_val not in IGNORED_STAGES and not act_val.startswith("Revise / Reminder Letter Sent") and ("Action / Status", act_val.lower()) not in existing_pairs:
-                cr = str(h["Operator_Name"]).strip() or "Unknown"
-                dt = str(h["Update_Date"]).strip()
-                master_ws.append_row(["Action / Status", act_val, cr, dt])
-                existing_pairs.add(("Action / Status", act_val.lower()))
-                need_reload = True
+        if not df_hist.empty:
+            for _, h in df_hist.iterrows():
+                act_val = str(h["Stage_Title"]).strip()
+                if act_val and act_val not in IGNORED_STAGES and not act_val.startswith("Revise / Reminder Letter Sent") and ("Action / Status", act_val.lower()) not in existing_pairs:
+                    new_master_rows.append(["Action / Status", act_val, str(h["Operator_Name"]).strip() or "Unknown", str(h["Update_Date"]).strip()])
+                    existing_pairs.add(("Action / Status", act_val.lower()))
 
-    if need_reload:
-        df_rec, df_hist, df_mast = load_data()
+        if new_master_rows:
+            master_ws.append_rows(new_master_rows)
+            clear_data_cache()
+            df_rec, df_hist, df_mast = load_all_sheets_cached()
 
 STATUS_PROGRESS = {
     "Submitted / Pending": 20,
@@ -298,10 +313,10 @@ STATUS_PROGRESS = {
     "Rejected": 100
 }
 
-current_role = st.session_state.user_role  # "Admin", "Operator", or "Engineer"
+current_role = st.session_state.user_role
 
 # Top Header with Greeting, Role Badge & Live Ticking IST Clock
-h1, h2 = st.columns([5, 1])
+h1, h2, h3 = st.columns([4.4, 0.8, 0.8])
 with h1:
     st.markdown("## 🏗️ Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)")
     badge_colors = {
@@ -341,6 +356,11 @@ with h1:
     </script>
     """, height=34)
 with h2:
+    if st.button("🔄 Sync", use_container_width=True, help="Google Sheet se latest data refresh karein"):
+        clear_data_cache()
+        load_users_cached.clear()
+        st.rerun()
+with h3:
     if st.button("🔒 Logout", use_container_width=True):
         st.session_state.authenticated = False
         st.session_state.operator_name = ""
@@ -461,7 +481,7 @@ def get_master_list(field_type):
     vals = df_mast[df_mast["Field_Type"].astype(str).str.strip() == field_type]["Custom_Name"].astype(str).str.strip().tolist()
     return [v for v in vals if v and v != "Other"]
 
-# TAB 1: LIVE TRACKING FEED (Accessible to Admin, Operator, and Engineer)
+# TAB 1: LIVE TRACKING FEED
 if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
     if df_rec.empty:
         st.info("Abhi koi record nahi hai.")
@@ -490,7 +510,8 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
         elif status_f == "Approved / Closed":
             filtered = filtered[filtered["Status"] == "Approved / Closed"]
         if search_q:
-            filtered = filtered[filtered.apply(lambda r: search_q.lower() in str(r).lower(), axis=1)]
+            q_low = search_q.lower()
+            filtered = filtered[filtered.apply(lambda r: q_low in " ".join(r.astype(str).values).lower(), axis=1)]
 
         for _, row in filtered.iloc[::-1].iterrows():
             prio_cls = "badge-high" if row["Priority"] == "High" else ("badge-med" if row["Priority"] == "Medium" else "badge-low")
@@ -557,7 +578,7 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
             with col_wa:
                 st.link_button("📲 WhatsApp", wa_url, use_container_width=True)
 
-# TAB 2: ADD ANY DETAIL / LETTER (Admin & Operator only)
+# TAB 2: ADD ANY DETAIL / LETTER
 elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
     if current_role not in ["Admin", "Operator"]:
         st.error("⛔ Access Denied: Aapko sirf Live Tracking dekhne ki permission hai.")
@@ -620,11 +641,12 @@ elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
             records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
             history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"{rem_note} {extra_det.strip()}".strip(), st.session_state.operator_name])
             
+            clear_data_cache()
             st.session_state.flash_msg = f"✅ Record #{new_id} ({final_subj}) successfully save ho gaya!"
             st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
             st.rerun()
 
-# TAB 3: UPDATE ACTION OR SEND REVISE LETTER (Admin & Operator only)
+# TAB 3: UPDATE ACTION OR SEND REVISE LETTER
 elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
     if current_role not in ["Admin", "Operator"]:
         st.error("⛔ Access Denied: Aapko sirf Live Tracking dekhne ki permission hai.")
@@ -690,15 +712,21 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 else:
                     clean_status = action_type.split(" (")[0]
 
-                records_ws.update_cell(cell.row, 8, int(new_rem_days))
-                records_ws.update_cell(cell.row, 9, int(new_rem_cnt))
-                records_ws.update_cell(cell.row, 10, clean_status)
-                records_ws.update_cell(cell.row, 12, d_str_with_time)
-                records_ws.update_cell(cell.row, 14, st.session_state.operator_name)
+                # Batch update row cells in a single API call instead of 5 separate calls
+                records_ws.update(f"H{cell.row}:N{cell.row}", [[
+                    int(new_rem_days),
+                    int(new_rem_cnt),
+                    clean_status,
+                    sel_curr["Priority"],
+                    d_str_with_time,
+                    sel_curr["Drive_Link"],
+                    st.session_state.operator_name
+                ]])
 
                 stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no.strip()})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
                 history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem.strip(), st.session_state.operator_name])
                 
+                clear_data_cache()
                 st.session_state.flash_msg = f"✅ Case #{upd_id} ki timeline update ho gayi! ({d_str_with_time})"
                 st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
                 st.rerun()
@@ -712,7 +740,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
     st.markdown("#### 🛠️ Custom Saved Options Management (Create • Rename • Delete)")
     st.caption("Yahan aap 'Other' ke sabhi custom Component, Category/Department, aur Action/Status ko naya bana (Create), Rename, ya Delete kar sakte hain.")
 
-    # 1. CREATE NEW CUSTOM OPTION DIRECTLY FROM DATA CORRECTION TAB
     with st.expander("➕ Naya Custom Option Create Karein (Project Component / Category / Action)", expanded=True):
         cr1, cr2, cr3 = st.columns([2, 3, 1])
         new_field_type = cr1.selectbox(
@@ -820,6 +847,7 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                             records_ws.update_cell(cell.row, 10, clean_new)
                         for cell in history_ws.findall(sel_old_name, in_column=3):
                             history_ws.update_cell(cell.row, 3, clean_new)
+                    clear_data_cache()
                     st.success(f"'{sel_old_name}' ko safaltapurvak '{clean_new}' kar diya gaya hai!")
                     st.rerun()
 
@@ -848,5 +876,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                             records_ws.update_cell(cell.row, 10, "Submitted / Pending")
                         for cell in history_ws.findall(sel_old_name, in_column=3):
                             history_ws.update_cell(cell.row, 3, "Status Updated")
+                    clear_data_cache()
                     st.success(f"'{sel_old_name}' ko list se delete kar diya gaya hai!")
                     st.rerun()
