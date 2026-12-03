@@ -129,7 +129,8 @@ if not st.session_state.authenticated:
                 st.session_state.operator_name = exact_uid
                 st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
 
-# Text-Input ID & Individual Password Login Screen (Supports pressing Enter to Login)
+# Text-Input ID & Individual Password Login Screen
+# Pressing Enter or Tab in ID field moves focus directly to Password field
 if not st.session_state.authenticated:
     c1, c2, c3 = st.columns([1, 2, 1])
     with c2:
@@ -164,6 +165,31 @@ if not st.session_state.authenticated:
                             st.rerun()
                         else:
                             st.error("Galat Password! Apna personal password dalein.")
+
+        # Focus transition: Enter or Tab on ID input moves cursor to Password input
+        components.html("""
+        <script>
+        (function() {
+            const doc = window.parent.document;
+            function attachFocusJump() {
+                const idInput = doc.querySelector('input[aria-label="ID"]');
+                const pwdInput = doc.querySelector('input[aria-label="Password"]');
+                if (idInput && pwdInput && !idInput.dataset.focusBound) {
+                    idInput.dataset.focusBound = "true";
+                    idInput.addEventListener('keydown', function(e) {
+                        if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+                            e.preventDefault();
+                            e.stopImmediatePropagation();
+                            pwdInput.focus();
+                        }
+                    }, true);
+                }
+            }
+            attachFocusJump();
+            setInterval(attachFocusJump, 300);
+        })();
+        </script>
+        """, height=0)
     st.stop()
 
 BASE_COMPS = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
