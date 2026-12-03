@@ -46,49 +46,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Persistent Login Token Helper
-def make_token(pwd):
-    return hashlib.sha256(pwd.encode()).hexdigest()[:16]
-
-valid_token = make_token(st.secrets["APP_PASSWORD"])
-
-if "authenticated" not in st.session_state:
-    st.session_state.authenticated = False
-if "operator_name" not in st.session_state:
-    st.session_state.operator_name = ""
-if "active_tab" not in st.session_state:
-    st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
-if "flash_msg" not in st.session_state:
-    st.session_state.flash_msg = ""
-
-if not st.session_state.authenticated:
-    if st.query_params.get("auth") == valid_token and st.query_params.get("op"):
-        st.session_state.authenticated = True
-        st.session_state.operator_name = st.query_params.get("op")
-
-# Multi-Operator Login Screen
-if not st.session_state.authenticated:
-    c1, c2, c3 = st.columns([1, 2, 1])
-    with c2:
-        st.markdown("<br><br>", unsafe_allow_html=True)
-        st.title("🏗️ PMC Digital Control Room")
-        st.caption("CONSTRUCTION, TESTING, COMMISSIONING OF ALL COMPONENTS OF RAJNANDGAON SEWAGE TREATMENT PLAN (15 YRS O&M)")
-        op_name = st.text_input("Operator / Engineer Name (Audit Log ke liye):", placeholder="e.g. Rahul Verma")
-        pwd = st.text_input("Team Access Password:", type="password")
-        if st.button("Unlock Portal", use_container_width=True, type="primary"):
-            if not op_name.strip():
-                st.warning("Kripya apna naam dalein!")
-            elif pwd == st.secrets["APP_PASSWORD"]:
-                st.session_state.authenticated = True
-                st.session_state.operator_name = op_name.strip()
-                st.query_params["auth"] = valid_token
-                st.query_params["op"] = op_name.strip()
-                st.rerun()
-            else:
-                st.error("Galat Password!")
-    st.stop()
-
-# Connect Google Sheets (Including Custom_Master worksheet for persistent custom options)
+# Connect Google Sheets (Records, History, Custom_Master, Users)
 @st.cache_resource
 def connect_gsheet():
     scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
@@ -102,9 +60,95 @@ def connect_gsheet():
     except gspread.WorksheetNotFound:
         master_ws = sheet.add_worksheet(title="Custom_Master", rows=500, cols=5)
         master_ws.append_row(["Field_Type", "Custom_Name", "Created_By", "Created_On"])
-    return rec_ws, hist_ws, master_ws
+    try:
+        users_ws = sheet.worksheet("Users")
+    except gspread.WorksheetNotFound:
+        users_ws = sheet.add_worksheet(title="Users", rows=100, cols=4)
+        users_ws.append_row(["Username", "Password", "Role"])
+        default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
+        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
+    return rec_ws, hist_ws, master_ws, users_ws
 
-records_ws, history_ws, master_ws = connect_gsheet()
+records_ws, history_ws, master_ws, users_ws = connect_gsheet()
+
+def load_users():
+    if not users_ws.row_values(1):
+        users_ws.append_row(["Username", "Password", "Role"])
+    df_u = pd.DataFrame(users_ws.get_all_records())
+    if df_u.empty or "Username" not in df_u.columns or "Password" not in df_u.columns:
+        default_admin_pwd = str(st.secrets.get("APP_PASSWORD", "admin123"))
+        users_ws.append_row(["Admin", default_admin_pwd, "Admin"])
+        df_u = pd.DataFrame(users_ws.get_all_records())
+    for c in ["Username", "Password", "Role"]:
+        if c not in df_u.columns:
+            df_u[c] = ""
+    return df_u
+
+df_users = load_users()
+
+# Persistent Individual User Token Helper
+def make_user_token(uname, pwd):
+    raw = f"{uname.strip().lower()}::{str(pwd).strip()}::{st.secrets.get('APP_PASSWORD', 'pmc_key')}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+if "authenticated" not in st.session_state:
+    st.session_state.authenticated = False
+if "operator_name" not in st.session_state:
+    st.session_state.operator_name = ""
+if "user_role" not in st.session_state:
+    st.session_state.user_role = "Operator"
+if "active_tab" not in st.session_state:
+    st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
+if "flash_msg" not in st.session_state:
+    st.session_state.flash_msg = ""
+
+# Restore login session from URL query parameters on refresh
+if not st.session_state.authenticated:
+    q_op = st.query_params.get("op", "").strip()
+    q_auth = st.query_params.get("auth", "").strip()
+    if q_op and q_auth and not df_users.empty:
+        matched = df_users[df_users["Username"].astype(str).str.strip().str.lower() == q_op.lower()]
+        if not matched.empty:
+            u_row = matched.iloc[0]
+            expected_tok = make_user_token(str(u_row["Username"]), str(u_row["Password"]))
+            if q_auth == expected_tok:
+                st.session_state.authenticated = True
+                st.session_state.operator_name = str(u_row["Username"]).strip()
+                st.session_state.user_role = str(u_row["Role"]).strip() or "Operator"
+
+# Multi-Operator Individual Password Login Screen
+if not st.session_state.authenticated:
+    c1, c2, c3 = st.columns([1, 2, 1])
+    with c2:
+        st.markdown("<br><br>", unsafe_allow_html=True)
+        st.title("🏗️ PMC Digital Control Room")
+        st.caption("CONSTRUCTION, TESTING, COMMISSIONING OF ALL COMPONENTS OF RAJNANDGAON SEWAGE TREATMENT PLAN (15 YRS O&M)")
+        
+        user_list = [str(x).strip() for x in df_users["Username"].tolist() if str(x).strip()]
+        op_name = st.selectbox("Select Operator / Engineer Name:", user_list) if user_list else st.text_input("Operator / Engineer Name:")
+        pwd = st.text_input("Personal Access Password:", type="password")
+        
+        if st.button("Unlock Portal", use_container_width=True, type="primary"):
+            if not op_name or not str(op_name).strip():
+                st.warning("Kripya apna naam chunein!")
+            else:
+                matched = df_users[df_users["Username"].astype(str).str.strip().str.lower() == str(op_name).strip().lower()]
+                if matched.empty:
+                    st.error("User nahi mila!")
+                else:
+                    u_row = matched.iloc[0]
+                    stored_pwd = str(u_row["Password"]).strip()
+                    if pwd == stored_pwd:
+                        exact_uname = str(u_row["Username"]).strip()
+                        st.session_state.authenticated = True
+                        st.session_state.operator_name = exact_uname
+                        st.session_state.user_role = str(u_row["Role"]).strip() or "Operator"
+                        st.query_params["auth"] = make_user_token(exact_uname, stored_pwd)
+                        st.query_params["op"] = exact_uname
+                        st.rerun()
+                    else:
+                        st.error("Galat Password! Apna personal password dalein.")
+    st.stop()
 
 BASE_COMPS = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
 IGNORED_STAGES = {
@@ -148,7 +192,6 @@ def load_data():
 
 df_rec, df_hist, df_mast = load_data()
 
-# Helper to register a custom option in Custom_Master if not already saved
 def register_custom_master(field_type, custom_name, creator, created_on):
     clean_val = str(custom_name).strip()
     if not clean_val or clean_val == "Other":
@@ -166,7 +209,7 @@ def register_custom_master(field_type, custom_name, creator, created_on):
     master_ws.append_row([field_type, clean_val, creator, created_on])
     return True
 
-# Backfill existing custom options from Records/History into Custom_Master once so everything stays unified
+# Backfill existing custom options into Custom_Master
 if not df_rec.empty:
     existing_pairs = set()
     if not df_mast.empty:
@@ -346,7 +389,6 @@ if st.session_state.flash_msg:
     st.success(st.session_state.flash_msg)
     st.session_state.flash_msg = ""
 
-# Helper to get saved custom values from Custom_Master
 def get_master_list(field_type):
     if df_mast.empty:
         return []
@@ -587,13 +629,67 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
                 st.rerun()
 
-# TAB 4: DATA CORRECTION (Create, Edit/Rename & Delete Custom "Other" Options + Audit Creator)
+# TAB 4: DATA CORRECTION & INDIVIDUAL USER PASSWORD MANAGEMENT
 elif st.session_state.active_tab == "🛠️ Data Correction":
+    st.markdown("#### 👥 User Login & Individual Password Management")
+    st.caption("Har Operator / Engineer ke liye alag login ID aur personal password yahan se banayein ya update karein.")
+
+    with st.expander("➕ Naya User Banayein ya Password Update Karein", expanded=True):
+        u_c1, u_c2, u_c3, u_c4 = st.columns([2, 2, 1.5, 1])
+        new_u_name = u_c1.text_input("Operator / Engineer Name:", placeholder="e.g. Rahul Verma", key="usr_new_name")
+        new_u_pwd = u_c2.text_input("Personal Password Set Karein:", type="password", placeholder="Password likhein", key="usr_new_pwd")
+        new_u_role = u_c3.selectbox("Role:", ["Operator", "Admin"], key="usr_new_role")
+        u_c4.markdown("<br>", unsafe_allow_html=True)
+        if u_c4.button("💾 Save User", type="primary", use_container_width=True):
+            clean_un = new_u_name.strip()
+            clean_pw = new_u_pwd.strip()
+            if not clean_un or not clean_pw:
+                st.error("User ka naam aur password dono bharna zaroori hai!")
+            else:
+                all_u_rows = users_ws.get_all_values()
+                updated_existing = False
+                for r_idx, r_vals in enumerate(all_u_rows[1:], start=2):
+                    if len(r_vals) >= 1 and r_vals[0].strip().lower() == clean_un.lower():
+                        users_ws.update_cell(r_idx, 1, clean_un)
+                        users_ws.update_cell(r_idx, 2, clean_pw)
+                        users_ws.update_cell(r_idx, 3, new_u_role)
+                        updated_existing = True
+                        break
+                if not updated_existing:
+                    users_ws.append_row([clean_un, clean_pw, new_u_role])
+                    st.success(f"✅ Naya user **{clean_un}** apna personal password ke saath create ho gaya hai!")
+                else:
+                    st.success(f"✅ **{clean_un}** ka password aur role update kar diya gaya hai!")
+                st.rerun()
+
+    # Show existing users list (Masked passwords + Delete option)
+    if not df_users.empty:
+        u_disp = df_users.copy()
+        u_disp["Password_Status"] = u_disp["Password"].apply(lambda p: "🔒 Set (" + "*" * min(len(str(p)), 6) + ")" if str(p).strip() else "Not Set")
+        st.dataframe(
+            u_disp[["Username", "Role", "Password_Status"]],
+            use_container_width=True,
+            hide_index=True
+        )
+        del_u_col1, del_u_col2 = st.columns([3, 1])
+        u_names_list = [str(x).strip() for x in df_users["Username"].tolist() if str(x).strip() and str(x).strip() != "Admin"]
+        if u_names_list:
+            del_u_target = del_u_col1.selectbox("Kisi User ko Hatana Hai?", u_names_list, key="usr_del_sel")
+            del_u_col2.markdown("<br>", unsafe_allow_html=True)
+            if del_u_col2.button("🗑️ Delete User", use_container_width=True):
+                all_u_rows = users_ws.get_all_values()
+                for r_idx in range(len(all_u_rows), 1, -1):
+                    if len(all_u_rows[r_idx - 1]) >= 1 and all_u_rows[r_idx - 1][0].strip() == del_u_target:
+                        users_ws.delete_rows(r_idx)
+                st.success(f"User **{del_u_target}** delete ho gaya!")
+                st.rerun()
+
+    st.markdown("---")
     st.markdown("#### 🛠️ Custom Saved Options Management (Create • Rename • Delete)")
     st.caption("Yahan aap 'Other' ke sabhi custom Component, Category/Department, aur Action/Status ko naya bana (Create), Rename, ya Delete kar sakte hain.")
 
     # 1. CREATE NEW CUSTOM OPTION DIRECTLY FROM DATA CORRECTION TAB
-    with st.expander("➕ Naya Custom Option Create Karein (Project Component / Category / Action)", expanded=True):
+    with st.expander("➕ Naya Custom Option Create Karein (Project Component / Category / Action)", expanded=False):
         cr1, cr2, cr3 = st.columns([2, 3, 1])
         new_field_type = cr1.selectbox(
             "Field Type Chunein:",
@@ -619,9 +715,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                 else:
                     st.warning(f"'{clean_create}' pehle se **{new_field_type}** list mein maujood hai!")
 
-    st.markdown("---")
-
-    # Build display table with usage counts
     custom_items = []
     if not df_mast.empty:
         for _, m in df_mast.iterrows():
@@ -675,7 +768,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
 
         act_col1, act_col2 = st.columns(2)
 
-        # 2. RENAME SECTION
         with act_col1:
             st.markdown("**1. Rename / Sudhar Karein**")
             new_renamed_val = st.text_input("Naya Sahi Naam Likhein:", value=sel_old_name, key="dc_rename_input")
@@ -686,13 +778,11 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                 elif clean_new == sel_old_name:
                     st.warning("Koi badlav nahi kiya gaya hai.")
                 else:
-                    # Update in Custom_Master sheet
                     all_m_rows = master_ws.get_all_values()
                     for r_idx, r_vals in enumerate(all_m_rows[1:], start=2):
                         if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
                             master_ws.update_cell(r_idx, 2, clean_new)
 
-                    # Update in Records & History sheets
                     if sel_type == "Project Component":
                         for cell in records_ws.findall(sel_old_name, in_column=2):
                             records_ws.update_cell(cell.row, 2, clean_new)
@@ -707,7 +797,6 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                     st.success(f"'{sel_old_name}' ko safaltapurvak '{clean_new}' kar diya gaya hai!")
                     st.rerun()
 
-        # 3. DELETE SECTION
         with act_col2:
             st.markdown("**2. List Se Delete Karein**")
             st.caption("Delete karne par yeh naam dropdown list se hat jayega (aur jahan use hua hai wahan default value set ho jayegi).")
@@ -716,14 +805,12 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                 if not confirm_del:
                     st.warning("Delete karne se pehle upar checkbox par tick karein!")
                 else:
-                    # Remove row from Custom_Master sheet (iterate in reverse to keep row indices valid)
                     all_m_rows = master_ws.get_all_values()
                     for r_idx in range(len(all_m_rows), 1, -1):
                         r_vals = all_m_rows[r_idx - 1]
                         if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
                             master_ws.delete_rows(r_idx)
 
-                    # Replace usage in Records & History with safe defaults
                     if sel_type == "Project Component":
                         for cell in records_ws.findall(sel_old_name, in_column=2):
                             records_ws.update_cell(cell.row, 2, "15 MLD STP")
