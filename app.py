@@ -88,46 +88,23 @@ if not st.session_state.authenticated:
                 st.error("Galat Password!")
     st.stop()
 
-# Connect Google Sheets
+# Connect Google Sheets (Including Custom_Master worksheet for persistent custom options)
 @st.cache_resource
 def connect_gsheet():
     scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
     creds = Credentials.from_service_account_info(st.secrets["gcp_service_account"], scopes=scopes)
     client = gspread.authorize(creds)
     sheet = client.open("Rajnandgaon_STP_Database")
-    return sheet.worksheet("Records"), sheet.worksheet("History")
+    rec_ws = sheet.worksheet("Records")
+    hist_ws = sheet.worksheet("History")
+    try:
+        master_ws = sheet.worksheet("Custom_Master")
+    except gspread.WorksheetNotFound:
+        master_ws = sheet.add_worksheet(title="Custom_Master", rows=500, cols=5)
+        master_ws.append_row(["Field_Type", "Custom_Name", "Created_By", "Created_On"])
+    return rec_ws, hist_ws, master_ws
 
-records_ws, history_ws = connect_gsheet()
-
-def load_data():
-    rec_cols = ["ID", "Component", "Category_Dept", "Letter_No", "Subject", "Extra_Details", "Issue_Date", "Reminder_Days", "Reminder_Count", "Status", "Priority", "Last_Action_Date", "Drive_Link", "Updated_By"]
-    hist_cols = ["Record_ID", "Update_Date", "Stage_Title", "Remarks", "Operator_Name"]
-    
-    if not records_ws.row_values(1):
-        records_ws.append_row(rec_cols)
-    if not history_ws.row_values(1):
-        history_ws.append_row(hist_cols)
-
-    df_r = pd.DataFrame(records_ws.get_all_records())
-    df_h = pd.DataFrame(history_ws.get_all_records())
-    
-    for c in rec_cols:
-        if c not in df_r.columns:
-            df_r[c] = ""
-    for c in hist_cols:
-        if c not in df_h.columns:
-            df_h[c] = ""
-            
-    return df_r, df_h
-
-df_rec, df_hist = load_data()
-
-STATUS_PROGRESS = {
-    "Submitted / Pending": 20,
-    "Revise / Reminder Letter Sent": 45,
-    "Approved / Closed": 100,
-    "Rejected": 100
-}
+records_ws, history_ws, master_ws = connect_gsheet()
 
 BASE_COMPS = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
 IGNORED_STAGES = {
@@ -136,7 +113,104 @@ IGNORED_STAGES = {
     "Rejected",
     "Submitted / Pending",
     "Letter / Case Initiated",
+    "Status Updated",
+    "General",
     "Other"
+}
+
+def load_data():
+    rec_cols = ["ID", "Component", "Category_Dept", "Letter_No", "Subject", "Extra_Details", "Issue_Date", "Reminder_Days", "Reminder_Count", "Status", "Priority", "Last_Action_Date", "Drive_Link", "Updated_By"]
+    hist_cols = ["Record_ID", "Update_Date", "Stage_Title", "Remarks", "Operator_Name"]
+    mast_cols = ["Field_Type", "Custom_Name", "Created_By", "Created_On"]
+    
+    if not records_ws.row_values(1):
+        records_ws.append_row(rec_cols)
+    if not history_ws.row_values(1):
+        history_ws.append_row(hist_cols)
+    if not master_ws.row_values(1):
+        master_ws.append_row(mast_cols)
+
+    df_r = pd.DataFrame(records_ws.get_all_records())
+    df_h = pd.DataFrame(history_ws.get_all_records())
+    df_m = pd.DataFrame(master_ws.get_all_records())
+    
+    for c in rec_cols:
+        if c not in df_r.columns:
+            df_r[c] = ""
+    for c in hist_cols:
+        if c not in df_h.columns:
+            df_h[c] = ""
+    for c in mast_cols:
+        if c not in df_m.columns:
+            df_m[c] = ""
+            
+    return df_r, df_h, df_m
+
+df_rec, df_hist, df_mast = load_data()
+
+# Helper to register a custom option in Custom_Master if not already saved
+def register_custom_master(field_type, custom_name, creator, created_on):
+    clean_val = str(custom_name).strip()
+    if not clean_val or clean_val == "Other":
+        return False
+    if field_type == "Project Component" and clean_val in BASE_COMPS:
+        return False
+    if field_type == "Action / Status" and (clean_val in IGNORED_STAGES or clean_val.startswith("Revise / Reminder Letter Sent")):
+        return False
+
+    if not df_mast.empty:
+        exists = df_mast[(df_mast["Field_Type"].astype(str).str.strip() == field_type) & (df_mast["Custom_Name"].astype(str).str.strip().str.lower() == clean_val.lower())]
+        if not exists.empty:
+            return False
+
+    master_ws.append_row([field_type, clean_val, creator, created_on])
+    return True
+
+# Backfill existing custom options from Records/History into Custom_Master once so everything stays unified
+if not df_rec.empty:
+    existing_pairs = set()
+    if not df_mast.empty:
+        for _, m in df_mast.iterrows():
+            existing_pairs.add((str(m["Field_Type"]).strip(), str(m["Custom_Name"]).strip().lower()))
+
+    need_reload = False
+    for _, r in df_rec.iterrows():
+        c_val = str(r["Component"]).strip()
+        if c_val and c_val not in BASE_COMPS and c_val != "Other" and ("Project Component", c_val.lower()) not in existing_pairs:
+            h_init = df_hist[(df_hist["Record_ID"] == r["ID"]) & (df_hist["Stage_Title"] == "Letter / Case Initiated")]
+            cr = h_init["Operator_Name"].values[0] if (not h_init.empty and str(h_init["Operator_Name"].values[0]).strip()) else str(r["Updated_By"])
+            dt = h_init["Update_Date"].values[0] if not h_init.empty else str(r["Issue_Date"])
+            master_ws.append_row(["Project Component", c_val, cr or "Unknown", dt])
+            existing_pairs.add(("Project Component", c_val.lower()))
+            need_reload = True
+
+        cat_val = str(r["Category_Dept"]).strip()
+        if cat_val and cat_val not in IGNORED_STAGES and ("Category / Department", cat_val.lower()) not in existing_pairs:
+            h_init = df_hist[(df_hist["Record_ID"] == r["ID"]) & (df_hist["Stage_Title"] == "Letter / Case Initiated")]
+            cr = h_init["Operator_Name"].values[0] if (not h_init.empty and str(h_init["Operator_Name"].values[0]).strip()) else str(r["Updated_By"])
+            dt = h_init["Update_Date"].values[0] if not h_init.empty else str(r["Issue_Date"])
+            master_ws.append_row(["Category / Department", cat_val, cr or "Unknown", dt])
+            existing_pairs.add(("Category / Department", cat_val.lower()))
+            need_reload = True
+
+    if not df_hist.empty:
+        for _, h in df_hist.iterrows():
+            act_val = str(h["Stage_Title"]).strip()
+            if act_val and act_val not in IGNORED_STAGES and not act_val.startswith("Revise / Reminder Letter Sent") and ("Action / Status", act_val.lower()) not in existing_pairs:
+                cr = str(h["Operator_Name"]).strip() or "Unknown"
+                dt = str(h["Update_Date"]).strip()
+                master_ws.append_row(["Action / Status", act_val, cr, dt])
+                existing_pairs.add(("Action / Status", act_val.lower()))
+                need_reload = True
+
+    if need_reload:
+        df_rec, df_hist, df_mast = load_data()
+
+STATUS_PROGRESS = {
+    "Submitted / Pending": 20,
+    "Revise / Reminder Letter Sent": 45,
+    "Approved / Closed": 100,
+    "Rejected": 100
 }
 
 # Top Header with Greeting & Live Ticking IST Clock
@@ -272,6 +346,13 @@ if st.session_state.flash_msg:
     st.success(st.session_state.flash_msg)
     st.session_state.flash_msg = ""
 
+# Helper to get saved custom values from Custom_Master
+def get_master_list(field_type):
+    if df_mast.empty:
+        return []
+    vals = df_mast[df_mast["Field_Type"].astype(str).str.strip() == field_type]["Custom_Name"].astype(str).str.strip().tolist()
+    return [v for v in vals if v and v != "Other"]
+
 # TAB 1: LIVE TRACKING FEED
 if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
     if df_rec.empty:
@@ -279,7 +360,7 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
     else:
         f1, f2, f3 = st.columns([2, 1, 1])
         search_q = f1.text_input("🔍 Search (Road, Railway, Land, Drawing, Letter No):")
-        comp_options_filter = ["All"] + sorted([x for x in df_rec["Component"].astype(str).unique().tolist() if x.strip()])
+        comp_options_filter = ["All"] + sorted(list(set(BASE_COMPS + get_master_list("Project Component") + [x for x in df_rec["Component"].astype(str).unique().tolist() if x.strip()])))
         comp_f = f2.selectbox("Component:", comp_options_filter)
         status_f = f3.selectbox("Filter:", [
             "All",
@@ -372,15 +453,10 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
 elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
     st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
     
-    saved_comps = [str(x).strip() for x in df_rec["Component"].unique().tolist() if str(x).strip() and str(x).strip() not in BASE_COMPS and str(x).strip() != "Other"] if not df_rec.empty else []
+    saved_comps = [c for c in get_master_list("Project Component") if c not in BASE_COMPS]
     all_comp_options = BASE_COMPS + saved_comps + ["Other"]
 
-    saved_cats = []
-    if not df_rec.empty:
-        for x in df_rec["Category_Dept"].unique().tolist():
-            val = str(x).strip()
-            if val and val != "Other" and val not in saved_cats:
-                saved_cats.append(val)
+    saved_cats = get_master_list("Category / Department")
     all_cat_options = saved_cats + ["Other"]
 
     c1, c2, c3 = st.columns(3)
@@ -424,6 +500,11 @@ elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
             final_subj = subj.strip() if subj.strip() else f"{final_cat} - Entry #{new_id}"
             rem_note = "No reminder set." if int(rem_days) == 0 else f"Submitted with {rem_days}-day reminder."
             
+            if comp_choice == "Other":
+                register_custom_master("Project Component", final_comp, st.session_state.operator_name, d_str_with_time)
+            if cat_choice == "Other":
+                register_custom_master("Category / Department", final_cat, st.session_state.operator_name, d_str_with_time)
+
             records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
             history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"{rem_note} {extra_det.strip()}".strip(), st.session_state.operator_name])
             
@@ -448,13 +529,7 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
             "Approved / Closed (Kaam Pura Hua)",
             "Rejected"
         ]
-        saved_actions = []
-        for col_vals in [df_rec["Status"].tolist(), df_hist["Stage_Title"].tolist()]:
-            for x in col_vals:
-                val = str(x).strip()
-                if val and val not in IGNORED_STAGES and not val.startswith("Revise / Reminder Letter Sent") and val not in saved_actions:
-                    saved_actions.append(val)
-
+        saved_actions = get_master_list("Action / Status")
         all_action_options = base_actions + saved_actions + ["Other"]
 
         c1, c2, c3 = st.columns(3)
@@ -491,6 +566,7 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
 
                 if action_type == "Other":
                     clean_status = custom_action.strip()
+                    register_custom_master("Action / Status", clean_status, st.session_state.operator_name, d_str_with_time)
                 elif is_revise:
                     clean_status = "Revise / Reminder Letter Sent"
                 elif "Approved" in action_type:
@@ -511,71 +587,66 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
                 st.rerun()
 
-# TAB 4: DATA CORRECTION (Manage Custom "Other" Saved Options + Audit Creator)
+# TAB 4: DATA CORRECTION (Create, Edit/Rename & Delete Custom "Other" Options + Audit Creator)
 elif st.session_state.active_tab == "🛠️ Data Correction":
-    st.markdown("#### 🛠️ Custom Saved Options Management (Edit / Rename / Delete)")
-    st.caption("Yahan aap 'Other' se banaye gaye sabhi custom Component, Category/Department, aur Action/Status ko dekh, rename ya delete kar sakte hain.")
+    st.markdown("#### 🛠️ Custom Saved Options Management (Create • Rename • Delete)")
+    st.caption("Yahan aap 'Other' ke sabhi custom Component, Category/Department, aur Action/Status ko naya bana (Create), Rename, ya Delete kar sakte hain.")
 
-    # Collect all custom options with creator & creation date info
+    # 1. CREATE NEW CUSTOM OPTION DIRECTLY FROM DATA CORRECTION TAB
+    with st.expander("➕ Naya Custom Option Create Karein (Project Component / Category / Action)", expanded=True):
+        cr1, cr2, cr3 = st.columns([2, 3, 1])
+        new_field_type = cr1.selectbox(
+            "Field Type Chunein:",
+            ["Project Component", "Category / Department", "Action / Status"],
+            key="dc_create_type"
+        )
+        new_custom_name = cr2.text_input(
+            "Naya Custom Naam Likhein:",
+            placeholder="e.g. NHAI / Railway / SPS-1 / Site Inspection Done",
+            key="dc_create_name"
+        )
+        cr3.markdown("<br>", unsafe_allow_html=True)
+        if cr3.button("➕ Create", type="primary", use_container_width=True):
+            clean_create = new_custom_name.strip()
+            if not clean_create:
+                st.error("Kripya naam likhein!")
+            else:
+                ts_now = now_ist().strftime("%Y-%m-%d (%I:%M %p)")
+                added = register_custom_master(new_field_type, clean_create, st.session_state.operator_name, ts_now)
+                if added:
+                    st.success(f"✅ '{clean_create}' ko **{new_field_type}** list mein permanently add kar diya gaya hai!")
+                    st.rerun()
+                else:
+                    st.warning(f"'{clean_create}' pehle se **{new_field_type}** list mein maujood hai!")
+
+    st.markdown("---")
+
+    # Build display table with usage counts
     custom_items = []
-
-    if not df_rec.empty:
-        # 1. Custom Project Components
-        seen_comps = set()
-        for _, r in df_rec.iterrows():
-            c_val = str(r["Component"]).strip()
-            if c_val and c_val not in BASE_COMPS and c_val != "Other" and c_val not in seen_comps:
-                seen_comps.add(c_val)
-                # Find creator from History initiation row for this record
-                h_init = df_hist[(df_hist["Record_ID"] == r["ID"]) & (df_hist["Stage_Title"] == "Letter / Case Initiated")]
-                creator = h_init["Operator_Name"].values[0] if (not h_init.empty and str(h_init["Operator_Name"].values[0]).strip()) else str(r["Updated_By"])
-                created_dt = h_init["Update_Date"].values[0] if not h_init.empty else str(r["Issue_Date"])
-                usage_cnt = int((df_rec["Component"].astype(str).str.strip() == c_val).sum())
-                custom_items.append({
-                    "Field_Type": "Project Component",
-                    "Custom_Name": c_val,
-                    "Created_By": creator or "Unknown",
-                    "Created_On": created_dt,
-                    "Used_In_Records": usage_cnt
-                })
-
-        # 2. Custom Category / Department
-        seen_cats = set()
-        for _, r in df_rec.iterrows():
-            cat_val = str(r["Category_Dept"]).strip()
-            if cat_val and cat_val != "Other" and cat_val not in seen_cats:
-                seen_cats.add(cat_val)
-                h_init = df_hist[(df_hist["Record_ID"] == r["ID"]) & (df_hist["Stage_Title"] == "Letter / Case Initiated")]
-                creator = h_init["Operator_Name"].values[0] if (not h_init.empty and str(h_init["Operator_Name"].values[0]).strip()) else str(r["Updated_By"])
-                created_dt = h_init["Update_Date"].values[0] if not h_init.empty else str(r["Issue_Date"])
-                usage_cnt = int((df_rec["Category_Dept"].astype(str).str.strip() == cat_val).sum())
-                custom_items.append({
-                    "Field_Type": "Category / Department",
-                    "Custom_Name": cat_val,
-                    "Created_By": creator or "Unknown",
-                    "Created_On": created_dt,
-                    "Used_In_Records": usage_cnt
-                })
-
-        # 3. Custom Action / Status
-        seen_acts = set()
-        for _, h in df_hist.iterrows():
-            act_val = str(h["Stage_Title"]).strip()
-            if act_val and act_val not in IGNORED_STAGES and not act_val.startswith("Revise / Reminder Letter Sent") and act_val not in seen_acts:
-                seen_acts.add(act_val)
-                creator = str(h["Operator_Name"]).strip() if str(h["Operator_Name"]).strip() else "Unknown"
-                created_dt = str(h["Update_Date"]).strip()
-                usage_cnt = int((df_hist["Stage_Title"].astype(str).str.strip() == act_val).sum())
-                custom_items.append({
-                    "Field_Type": "Action / Status",
-                    "Custom_Name": act_val,
-                    "Created_By": creator,
-                    "Created_On": created_dt,
-                    "Used_In_Records": usage_cnt
-                })
+    if not df_mast.empty:
+        for _, m in df_mast.iterrows():
+            f_type = str(m["Field_Type"]).strip()
+            c_name = str(m["Custom_Name"]).strip()
+            if not f_type or not c_name:
+                continue
+            usage_cnt = 0
+            if not df_rec.empty:
+                if f_type == "Project Component":
+                    usage_cnt = int((df_rec["Component"].astype(str).str.strip() == c_name).sum())
+                elif f_type == "Category / Department":
+                    usage_cnt = int((df_rec["Category_Dept"].astype(str).str.strip() == c_name).sum())
+                elif f_type == "Action / Status":
+                    usage_cnt = int((df_hist["Stage_Title"].astype(str).str.strip() == c_name).sum())
+            custom_items.append({
+                "Field_Type": f_type,
+                "Custom_Name": c_name,
+                "Created_By": str(m["Created_By"]).strip() or "Unknown",
+                "Created_On": str(m["Created_On"]).strip(),
+                "Used_In_Records": usage_cnt
+            })
 
     if not custom_items:
-        st.info("Abhi tak 'Other' se koi custom Component, Category/Department, ya Action nahi banaya gaya hai.")
+        st.info("Abhi tak koi custom option save nahi hai. Upar 'Create' box se naya option banayein.")
     else:
         df_custom = pd.DataFrame(custom_items)
         st.dataframe(
@@ -592,20 +663,19 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
         )
 
         st.markdown("---")
-        st.markdown("##### ✏️ Edit (Rename) ya 🗑️ Delete Karein")
+        st.markdown("##### ✏️ Rename (Edit) ya 🗑️ Delete Karein")
 
         col_sel1, col_sel2 = st.columns(2)
         sel_type = col_sel1.selectbox("Field Type Chunein:", sorted(df_custom["Field_Type"].unique().tolist()), key="dc_type_sel")
         type_options = df_custom[df_custom["Field_Type"] == sel_type]["Custom_Name"].tolist()
-        sel_old_name = col_sel2.selectbox("Kaunsa Custom Naam Edit / Delete Karna Hai?", type_options, key="dc_name_sel")
+        sel_old_name = col_sel2.selectbox("Kaunsa Custom Naam Rename / Delete Karna Hai?", type_options, key="dc_name_sel")
 
-        # Show creator badge for selected item
         item_info = df_custom[(df_custom["Field_Type"] == sel_type) & (df_custom["Custom_Name"] == sel_old_name)].iloc[0]
         st.info(f"👤 Yeh option **{item_info['Created_By']}** dwara **{item_info['Created_On']}** ko banaya gaya tha (Abhi **{item_info['Used_In_Records']}** entries mein use ho raha hai).")
 
         act_col1, act_col2 = st.columns(2)
 
-        # RENAME SECTION
+        # 2. RENAME SECTION
         with act_col1:
             st.markdown("**1. Rename / Sudhar Karein**")
             new_renamed_val = st.text_input("Naya Sahi Naam Likhein:", value=sel_old_name, key="dc_rename_input")
@@ -616,6 +686,13 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                 elif clean_new == sel_old_name:
                     st.warning("Koi badlav nahi kiya gaya hai.")
                 else:
+                    # Update in Custom_Master sheet
+                    all_m_rows = master_ws.get_all_values()
+                    for r_idx, r_vals in enumerate(all_m_rows[1:], start=2):
+                        if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
+                            master_ws.update_cell(r_idx, 2, clean_new)
+
+                    # Update in Records & History sheets
                     if sel_type == "Project Component":
                         for cell in records_ws.findall(sel_old_name, in_column=2):
                             records_ws.update_cell(cell.row, 2, clean_new)
@@ -630,7 +707,7 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                     st.success(f"'{sel_old_name}' ko safaltapurvak '{clean_new}' kar diya gaya hai!")
                     st.rerun()
 
-        # DELETE SECTION
+        # 3. DELETE SECTION
         with act_col2:
             st.markdown("**2. List Se Delete Karein**")
             st.caption("Delete karne par yeh naam dropdown list se hat jayega (aur jahan use hua hai wahan default value set ho jayegi).")
@@ -639,6 +716,14 @@ elif st.session_state.active_tab == "🛠️ Data Correction":
                 if not confirm_del:
                     st.warning("Delete karne se pehle upar checkbox par tick karein!")
                 else:
+                    # Remove row from Custom_Master sheet (iterate in reverse to keep row indices valid)
+                    all_m_rows = master_ws.get_all_values()
+                    for r_idx in range(len(all_m_rows), 1, -1):
+                        r_vals = all_m_rows[r_idx - 1]
+                        if len(r_vals) >= 2 and r_vals[0].strip() == sel_type and r_vals[1].strip() == sel_old_name:
+                            master_ws.delete_rows(r_idx)
+
+                    # Replace usage in Records & History with safe defaults
                     if sel_type == "Project Component":
                         for cell in records_ws.findall(sel_old_name, in_column=2):
                             records_ws.update_cell(cell.row, 2, "15 MLD STP")
