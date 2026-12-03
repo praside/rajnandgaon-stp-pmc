@@ -298,7 +298,6 @@ if "pending_ls_clear" not in st.session_state:
 if st.query_params:
     st.query_params.clear()
 
-# Safely store or clear localStorage without triggering reload loops
 if st.session_state.pending_ls_save:
     save_u, save_s = st.session_state.pending_ls_save
     st.session_state.pending_ls_save = None
@@ -435,7 +434,18 @@ def load_all_sheets_cached():
 def clear_data_cache():
     load_all_sheets_cached.clear()
 
-df_rec, df_hist, df_mast = load_all_sheets_cached()
+raw_r, raw_h, raw_m = load_all_sheets_cached()
+df_rec = raw_r.copy()
+df_hist = raw_h.copy()
+df_mast = raw_m.copy()
+
+# Always ensure computed helper columns exist with safe default values
+if not df_rec.empty:
+    df_rec["Rem_Days_Int"] = 5
+    df_rec["Rem_Count_Int"] = 0
+    df_rec["Days_Elapsed"] = 0
+    df_rec["Is_Overdue"] = False
+    df_rec["Is_No_Action"] = False
 
 def register_custom_master(field_type, custom_name, creator, created_on):
     clean_val = str(custom_name).strip()
@@ -486,7 +496,16 @@ if "backfill_done" not in st.session_state:
         if new_master_rows:
             master_ws.append_rows(new_master_rows)
             clear_data_cache()
-            df_rec, df_hist, df_mast = load_all_sheets_cached()
+            raw_r, raw_h, raw_m = load_all_sheets_cached()
+            df_rec = raw_r.copy()
+            df_hist = raw_h.copy()
+            df_mast = raw_m.copy()
+            if not df_rec.empty:
+                df_rec["Rem_Days_Int"] = 5
+                df_rec["Rem_Count_Int"] = 0
+                df_rec["Days_Elapsed"] = 0
+                df_rec["Is_Overdue"] = False
+                df_rec["Is_No_Action"] = False
 
 STATUS_PROGRESS = {
     "Submitted / Pending": 20,
@@ -640,20 +659,22 @@ overdue_list = []
 if not df_rec.empty:
     today_naive = now_ist().replace(tzinfo=None)
     for idx, row in df_rec.iterrows():
-        raw_rem = str(row["Reminder_Days"]).strip()
+        raw_rem = str(row.get("Reminder_Days", "")).strip()
         rem_days = int(raw_rem) if raw_rem.isdigit() else 5
-        rem_cnt = int(row["Reminder_Count"]) if str(row["Reminder_Count"]).isdigit() else 0
+        raw_cnt = str(row.get("Reminder_Count", "")).strip()
+        rem_cnt = int(raw_cnt) if raw_cnt.isdigit() else 0
         df_rec.at[idx, "Rem_Days_Int"] = rem_days
         df_rec.at[idx, "Rem_Count_Int"] = rem_cnt
 
-        if row["Status"] == "Approved / Closed":
+        status_val = str(row.get("Status", "")).strip()
+        if status_val == "Approved / Closed":
             approved_cnt += 1
             df_rec.at[idx, "Days_Elapsed"] = 0
             df_rec.at[idx, "Is_Overdue"] = False
             df_rec.at[idx, "Is_No_Action"] = False
-        elif row["Status"] != "Rejected":
+        elif status_val != "Rejected":
             try:
-                ref_raw = str(row["Last_Action_Date"]).strip() if str(row["Last_Action_Date"]).strip() else str(row["Issue_Date"]).strip()
+                ref_raw = str(row.get("Last_Action_Date", "")).strip() or str(row.get("Issue_Date", "")).strip()
                 date_only_part = ref_raw[:10]
                 days = max(0, (today_naive - datetime.strptime(date_only_part, "%Y-%m-%d")).days)
                 df_rec.at[idx, "Days_Elapsed"] = days
@@ -667,10 +688,19 @@ if not df_rec.empty:
 
                 if rem_days > 0 and days >= rem_days:
                     df_rec.at[idx, "Is_Overdue"] = True
-                    overdue_list.append(row)
+                    overdue_list.append({
+                        "ID": row.get("ID", ""),
+                        "Component": row.get("Component", ""),
+                        "Category_Dept": row.get("Category_Dept", ""),
+                        "Letter_No": row.get("Letter_No", ""),
+                        "Subject": row.get("Subject", ""),
+                        "Rem_Count_Int": rem_cnt,
+                        "Days_Elapsed": days,
+                        "Rem_Days_Int": rem_days
+                    })
                 else:
                     df_rec.at[idx, "Is_Overdue"] = False
-            except:
+            except Exception:
                 in_progress_cnt += 1
                 df_rec.at[idx, "Days_Elapsed"] = 0
                 df_rec.at[idx, "Is_Overdue"] = False
@@ -692,8 +722,8 @@ k5.markdown(f"<div class='metric-card' style='border-top-color:#10b981;'><h4>✅
 if overdue_list:
     with st.expander(f"🚨 REMINDER ALERT: {len(overdue_list)} Cases par tay samay mein action nahi hua (Revise Letter bhejein!)", expanded=True):
         for r in overdue_list:
-            esc_txt = f"Reminder #{int(r['Rem_Count_Int'])+1} Due"
-            st.error(f"**#{r['ID']} [{r['Component']}] {r['Category_Dept']}** — `{r['Letter_No']}` ({r['Subject']}) | **{esc_txt}** • Beete: **{int(r['Days_Elapsed'])}/{int(r['Rem_Days_Int'])} din**")
+            esc_txt = f"Reminder #{int(r.get('Rem_Count_Int', 0)) + 1} Due"
+            st.error(f"**#{r.get('ID', '')} [{r.get('Component', '')}] {r.get('Category_Dept', '')}** — `{r.get('Letter_No', '')}` ({r.get('Subject', '')}) | **{esc_txt}** • Beete: **{int(r.get('Days_Elapsed', 0))}/{int(r.get('Rem_Days_Int', 5))} din**")
 
 # Role-Based Navigation Bar
 if current_role == "Admin":
@@ -777,30 +807,31 @@ if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
 
         for _, row in filtered.iloc[::-1].iterrows():
             prio_cls = "badge-high" if row["Priority"] == "High" else ("badge-med" if row["Priority"] == "Medium" else "badge-low")
-            if row["Is_Overdue"]:
+            if row.get("Is_Overdue", False):
                 card_cls = "record-card-overdue"
-            elif row["Is_No_Action"]:
+            elif row.get("Is_No_Action", False):
                 card_cls = "record-card-noaction"
             else:
                 card_cls = "record-card"
 
             prog = STATUS_PROGRESS.get(row["Status"], 60 if row["Status"] not in ["Approved / Closed", "Rejected"] else 100)
-            rem_cnt = int(row["Rem_Count_Int"])
-            rem_d = int(row["Rem_Days_Int"])
+            rem_cnt = int(row.get("Rem_Count_Int", 0))
+            rem_d = int(row.get("Rem_Days_Int", 5))
+            days_el = int(row.get("Days_Elapsed", 0))
 
             esc_html = f"<span class='esc-badge'>Escalation: Reminder #{rem_cnt} Sent</span> " if rem_cnt > 0 else ""
-            noact_html = f"<span class='noact-badge'>⚠️ No Action ({int(row['Days_Elapsed'])}d)</span> " if row["Is_No_Action"] else ""
+            noact_html = f"<span class='noact-badge'>⚠️ No Action ({days_el}d)</span> " if row.get("Is_No_Action", False) else ""
 
             if row["Status"] == "Approved / Closed":
                 rem_badge = "<span style='color:#10b981;font-weight:bold;'>✅ Completed / Closed</span>"
             elif row["Status"] == "Rejected":
                 rem_badge = "<span style='color:#ef4444;font-weight:bold;'>❌ Rejected</span>"
             elif rem_d == 0:
-                rem_badge = f"<span style='color:#94a3b8;'>🔕 No Reminder Set ({int(row['Days_Elapsed'])} din se koi update nahi)</span>"
-            elif row["Is_Overdue"]:
-                rem_badge = f"<span style='color:#ef4444;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({int(row['Days_Elapsed'])}/{rem_d} din — Revise Letter bhejein)</span>"
+                rem_badge = f"<span style='color:#94a3b8;'>🔕 No Reminder Set ({days_el} din se koi update nahi)</span>"
+            elif row.get("Is_Overdue", False):
+                rem_badge = f"<span style='color:#ef4444;font-weight:bold;'>🚨 REMINDER #{rem_cnt+1} DUE! ({days_el}/{rem_d} din — Revise Letter bhejein)</span>"
             else:
-                rem_badge = f"<span style='color:#10b981;'>⏰ Reminder: {rem_d} din ({int(row['Days_Elapsed'])} din beete)</span>"
+                rem_badge = f"<span style='color:#10b981;'>⏰ Reminder: {rem_d} din ({days_el} din beete)</span>"
 
             st.markdown(f"""
             <div class='{card_cls}'>
@@ -924,7 +955,8 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                                   format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Component'].values[0]} - {df_rec[df_rec['ID']==x]['Category_Dept'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}",
                                   key="upd_case_sel")
             sel_curr = df_rec[df_rec["ID"] == upd_id].iloc[0]
-            curr_rem_cnt = int(sel_curr["Rem_Count_Int"])
+            curr_rem_cnt = int(sel_curr.get("Rem_Count_Int", 0))
+            curr_rem_days = int(sel_curr.get("Rem_Days_Int", 5))
             st.caption(f"Current Status: **{sel_curr['Status']}** | Reminders Sent Till Date: **{curr_rem_cnt}**")
 
             base_actions = [
@@ -942,8 +974,7 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
 
             is_closed = ("Approved / Closed" in action_type) or (action_type == "Rejected")
             if not is_closed:
-                default_rem = int(sel_curr["Rem_Days_Int"])
-                new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=default_rem, step=1, key="upd_rem_days")
+                new_rem_days = c3.number_input("Agla Reminder Kitne Din Baad? (0 = No Reminder)", min_value=0, max_value=90, value=curr_rem_days, step=1, key="upd_rem_days")
             else:
                 new_rem_days = 0
 
