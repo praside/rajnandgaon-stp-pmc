@@ -261,29 +261,23 @@ with tab1:
             with col_wa:
                 st.link_button("📲 WhatsApp", wa_url, use_container_width=True)
 
-# TAB 2: ADD ANY DETAIL / LETTER (With Dynamic "Other" Box & Auto-Saved Dropdown List)
+# TAB 2: ADD ANY DETAIL / LETTER
 with tab2:
     st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
     
-    # Build dynamic Component list (Default + Previously saved custom components)
+    # Dynamic Component list (Default + Previously saved custom components)
     base_comps = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
     saved_comps = [str(x).strip() for x in df_rec["Component"].unique().tolist() if str(x).strip() and str(x).strip() not in base_comps and str(x).strip() != "Other"] if not df_rec.empty else []
     all_comp_options = base_comps + saved_comps + ["Other"]
 
-    # Build dynamic Category list (Default + Previously saved custom categories)
-    base_cats = [
-        "Road Clearance (PWD / NHAI)",
-        "Railway Crossing Clearance",
-        "Land Encroachment / Acquisition",
-        "RMC (Nagar Nigam)",
-        "GFC Drawing / Design Approval",
-        "Lab Test / QAP Report",
-        "Forest / Environment Clearance",
-        "CSEB (Electricity Shifting)",
-        "Contractor / EIE Correspondence"
-    ]
-    saved_cats = [str(x).strip() for x in df_rec["Category_Dept"].unique().tolist() if str(x).strip() and str(x).strip() not in base_cats and str(x).strip() != "Other"] if not df_rec.empty else []
-    all_cat_options = base_cats + saved_cats + ["Other"]
+    # Dynamic Category / Dept list (Only saved custom categories + "Other")
+    saved_cats = []
+    if not df_rec.empty:
+        for x in df_rec["Category_Dept"].unique().tolist():
+            val = str(x).strip()
+            if val and val != "Other" and val not in saved_cats:
+                saved_cats.append(val)
+    all_cat_options = saved_cats + ["Other"]
 
     c1, c2, c3 = st.columns(3)
     comp_choice = c1.selectbox("Project Component *", all_comp_options, key="add_comp_sel")
@@ -298,7 +292,7 @@ with tab2:
         if comp_choice == "Other":
             custom_comp = cc1.text_input("Naya Project Component Naam Likhein *", placeholder="e.g. SPS-1 / Rising Main")
         if cat_choice == "Other":
-            custom_cat = cc2.text_input("Naya Category / Dept Naam Likhein *", placeholder="e.g. Water Resources Dept")
+            custom_cat = cc2.text_input("Naya Category / Department Naam Likhein *", placeholder="e.g. NHAI / Railway / Land Clearance")
 
     c4, c5, c6 = st.columns(3)
     l_no = c4.text_input("Letter / File / Drawing Reference No *", key="add_lno")
@@ -316,7 +310,7 @@ with tab2:
         if not final_comp:
             st.error("Kripya naya Project Component naam likhein!")
         elif not final_cat:
-            st.error("Kripya naya Category / Dept naam likhein!")
+            st.error("Kripya naya Category / Department naam likhein!")
         elif not l_no.strip() or not subj.strip():
             st.error("Letter No aur File/Subject ka naam bharna zaroori hai!")
         else:
@@ -327,7 +321,7 @@ with tab2:
             
             records_ws.append_row([new_id, final_comp, final_cat, l_no.strip(), subj.strip(), extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
             history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"Submitted with {rem_days}-day reminder. {extra_det.strip()}", st.session_state.operator_name])
-            st.success(f"Record #{new_id} save ho gaya! '{final_comp}' ab component list mein jud gaya hai.")
+            st.success(f"Record #{new_id} save ho gaya! '{final_cat}' ab Category/Department list mein jud gaya hai.")
             st.rerun()
 
 # TAB 3: UPDATE ACTION OR SEND REVISE LETTER
