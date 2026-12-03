@@ -243,7 +243,8 @@ with tab1:
 
             col_exp, col_wa = st.columns([4, 1])
             with col_exp:
-                with st.expander(f"📍 Delivery-Style Timeline & Document (#{row['ID']})"):
+                # Yahan File / Subject ka naam aur Ref No dikhega
+                with st.expander(f"📂 {row['Subject']} ({row['Letter_No']}) — Timeline & Document"):
                     if row["Drive_Link"]:
                         st.markdown(f"📎 **[Scanned Letter / Document Kholne Ke Liye Yahan Click Karein]({row['Drive_Link']})**")
                     item_hist = df_hist[df_hist["Record_ID"] == row["ID"]]
@@ -281,14 +282,14 @@ with tab2:
         i_date = c5.date_input("Submission / Issue Date", datetime.now())
         rem_days = c6.number_input("Reminder Kitne Din Baad Chahiye? *", min_value=1, max_value=90, value=5, step=1)
 
-        subj = st.text_input("Subject / Main Issue *")
+        subj = st.text_input("File / Subject Ka Naam *")
         extra_det = st.text_area("Koi Bhi Extra Details (Chainage, Khasra No, Encroachment details, Officer name aadi):")
         d_link = st.text_input("Google Drive Scanned PDF / Photo Link (Optional)")
 
         if st.form_submit_button("✅ Save Record & Set Reminder", type="primary"):
             final_cat = custom_cat.strip() if (cat_choice.startswith("Other") and custom_cat.strip()) else cat_choice
             if not l_no or not subj:
-                st.error("Letter No aur Subject bharna zaroori hai!")
+                st.error("Letter No aur File/Subject ka naam bharna zaroori hai!")
             else:
                 new_id = 1 if df_rec.empty else int(df_rec["ID"].max()) + 1
                 d_str = i_date.strftime("%Y-%m-%d")
@@ -302,7 +303,7 @@ with tab3:
     if df_rec.empty:
         st.info("Update karne ke liye koi record nahi hai.")
     else:
-        upd_id = st.selectbox("Case / Letter Chunein:", df_rec["ID"].tolist(),
+        upd_id = st.selectbox("Case / File Chunein:", df_rec["ID"].tolist(),
                               format_func=lambda x: f"#{x} | [{df_rec[df_rec['ID']==x]['Category_Dept'].values[0]}] {df_rec[df_rec['ID']==x]['Letter_No'].values[0]} — {df_rec[df_rec['ID']==x]['Subject'].values[0]}")
         sel_curr = df_rec[df_rec["ID"] == upd_id].iloc[0]
         curr_rem_cnt = int(sel_curr["Rem_Count_Int"])
