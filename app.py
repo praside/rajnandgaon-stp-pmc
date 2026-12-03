@@ -15,15 +15,46 @@ st.set_page_config(page_title="Rajnandgaon STP - PMC Control Room", layout="wide
 def now_ist():
     return datetime.now(ZoneInfo("Asia/Kolkata"))
 
+# Server-side active session registry (persists across reruns & refreshes of the same container)
 @st.cache_resource
-def get_session_salt():
-    return secrets.token_hex(16)
+def get_session_store():
+    return {
+        "salt": secrets.token_hex(16),
+        "sessions": {}  # token -> {"uid": exact_uid, "role": role, "pwd_hash": hash}
+    }
 
-SESSION_SALT = get_session_salt()
+SESSION_STORE = get_session_store()
 
-def make_session_sig(uid, pwd):
-    raw = f"{str(uid).strip().lower()}::{str(pwd).strip()}::{SESSION_SALT}"
-    return hashlib.sha256(raw.encode()).hexdigest()[:24]
+def _pwd_digest(pwd):
+    return hashlib.sha256(f"{str(pwd).strip()}::{SESSION_STORE['salt']}".encode()).hexdigest()
+
+def create_server_session(uid, pwd, role):
+    token = secrets.token_urlsafe(24)
+    SESSION_STORE["sessions"][token] = {
+        "uid": str(uid).strip(),
+        "role": str(role).strip(),
+        "pwd_hash": _pwd_digest(pwd)
+    }
+    return token
+
+def validate_server_session(token, df_u):
+    if not token:
+        return None
+    rec = SESSION_STORE["sessions"].get(token)
+    if not rec or df_u is None or df_u.empty:
+        return None
+    matched = df_u[df_u["ID"].astype(str).str.strip().str.lower() == rec["uid"].lower()]
+    if matched.empty:
+        return None
+    current_pwd = str(matched.iloc[0]["Password"]).strip()
+    if _pwd_digest(current_pwd) != rec["pwd_hash"]:
+        return None
+    exact_uid = str(matched.iloc[0]["ID"]).strip()
+    return exact_uid, resolve_user_role(exact_uid, matched.iloc[0]["Role"])
+
+def revoke_server_session(token):
+    if token and token in SESSION_STORE["sessions"]:
+        SESSION_STORE["sessions"].pop(token, None)
 
 # Modern Command-Center SaaS Styling (Light & Dark Mode Ready)
 st.markdown("""
@@ -283,62 +314,83 @@ if "operator_name" not in st.session_state:
     st.session_state.operator_name = ""
 if "user_role" not in st.session_state:
     st.session_state.user_role = "Engineer"
+if "session_token" not in st.session_state:
+    st.session_state.session_token = ""
 if "active_tab" not in st.session_state:
     st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
 if "flash_msg" not in st.session_state:
     st.session_state.flash_msg = ""
 if "show_pwd_box" not in st.session_state:
     st.session_state.show_pwd_box = False
-if "pending_cookie_save" not in st.session_state:
-    st.session_state.pending_cookie_save = None
-if "pending_cookie_clear" not in st.session_state:
-    st.session_state.pending_cookie_clear = False
+if "pending_ss_save" not in st.session_state:
+    st.session_state.pending_ss_save = ""
+if "pending_ss_clear" not in st.session_state:
+    st.session_state.pending_ss_clear = False
+if "ss_probe_done" not in st.session_state:
+    st.session_state.ss_probe_done = False
 
-# Keep URL completely clean (shared links will never auto-login another user)
-if st.query_params:
-    st.query_params.clear()
+# Re-validate existing authenticated session against latest Users sheet
+if st.session_state.authenticated and st.session_state.session_token:
+    validated = validate_server_session(st.session_state.session_token, df_users)
+    if validated:
+        st.session_state.operator_name, st.session_state.user_role = validated
+    else:
+        st.session_state.authenticated = False
+        st.session_state.operator_name = ""
+        st.session_state.user_role = "Engineer"
+        st.session_state.session_token = ""
 
-# Restore login session seamlessly from device browser cookie on F5 / Refresh
-if not st.session_state.authenticated and not st.session_state.pending_cookie_clear:
-    try:
-        ck_u = urllib.parse.unquote(str(st.context.cookies.get("pmc_stp_u", ""))).strip()
-        ck_s = str(st.context.cookies.get("pmc_stp_s", "")).strip()
-        if ck_u and ck_s and not df_users.empty:
-            matched = df_users[df_users["ID"].astype(str).str.strip().str.lower() == ck_u.lower()]
-            if not matched.empty:
-                u_row = matched.iloc[0]
-                exact_uid = str(u_row["ID"]).strip()
-                expected_sig = make_session_sig(exact_uid, str(u_row["Password"]).strip())
-                if ck_s == expected_sig:
-                    st.session_state.authenticated = True
-                    st.session_state.operator_name = exact_uid
-                    st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
-    except Exception:
-        pass
+# Handle one-time sessionStorage token handoff after refresh without keeping token in URL
+q_sid = st.query_params.get("_sid", "").strip()
+if q_sid:
+    # Remove _sid from URL immediately so shared URLs never carry a session token
+    del st.query_params["_sid"]
+    if not st.session_state.authenticated and q_sid != "__NONE__":
+        validated = validate_server_session(q_sid, df_users)
+        if validated:
+            st.session_state.authenticated = True
+            st.session_state.operator_name, st.session_state.user_role = validated
+            st.session_state.session_token = q_sid
+elif not st.session_state.authenticated and not st.session_state.ss_probe_done and not st.session_state.pending_ss_clear:
+    st.session_state.ss_probe_done = True
+    components.html("""
+    <script>
+    (function() {
+        try {
+            const w = window.parent || window;
+            const sid = sessionStorage.getItem("pmc_stp_sid") || "";
+            if (sid) {
+                const url = new URL(w.location.href);
+                if (url.searchParams.get("_sid") !== sid) {
+                    url.searchParams.set("_sid", sid);
+                    w.location.replace(url.toString());
+                }
+            }
+        } catch (e) {}
+    })();
+    </script>
+    """, height=0)
 
-# Set or clear device cookie on top-level document without reload
-if st.session_state.pending_cookie_save:
-    save_u, save_s = st.session_state.pending_cookie_save
-    st.session_state.pending_cookie_save = None
-    enc_u = urllib.parse.quote(save_u)
+# Write or clear sessionStorage token in current tab
+if st.session_state.pending_ss_save:
+    save_sid = st.session_state.pending_ss_save
+    st.session_state.pending_ss_save = ""
     components.html(f"""
     <script>
     try {{
-        const targetDoc = window.parent ? window.parent.document : document;
-        targetDoc.cookie = "pmc_stp_u={enc_u}; path=/; max-age=86400; SameSite=Lax";
-        targetDoc.cookie = "pmc_stp_s={save_s}; path=/; max-age=86400; SameSite=Lax";
+        const w = window.parent || window;
+        w.sessionStorage.setItem("pmc_stp_sid", {save_sid!r});
     }} catch (e) {{}}
     </script>
     """, height=0)
 
-if st.session_state.pending_cookie_clear:
-    st.session_state.pending_cookie_clear = False
+if st.session_state.pending_ss_clear:
+    st.session_state.pending_ss_clear = False
     components.html("""
     <script>
     try {
-        const targetDoc = window.parent ? window.parent.document : document;
-        targetDoc.cookie = "pmc_stp_u=; path=/; max-age=0; SameSite=Lax";
-        targetDoc.cookie = "pmc_stp_s=; path=/; max-age=0; SameSite=Lax";
+        const w = window.parent || window;
+        w.sessionStorage.removeItem("pmc_stp_sid");
     } catch (e) {}
     </script>
     """, height=0)
@@ -354,12 +406,12 @@ if not st.session_state.authenticated:
             <div class="top-header-sub">Rajnandgaon Sewage Treatment Plan (15 Yrs O&M)</div>
         </div>
         """, unsafe_allow_html=True)
-        
+
         with st.form("login_form", clear_on_submit=False):
             op_id = st.text_input("ID", placeholder="Apna User ID likhein")
             pwd = st.text_input("Password", type="password", placeholder="Apna Password likhein")
             submitted = st.form_submit_button("Login", use_container_width=True, type="primary")
-            
+
             if submitted:
                 if not op_id.strip():
                     st.warning("Kripya apna ID likhein!")
@@ -374,10 +426,14 @@ if not st.session_state.authenticated:
                         stored_pwd = str(u_row["Password"]).strip()
                         if pwd == stored_pwd:
                             exact_uid = str(u_row["ID"]).strip()
+                            resolved_role = resolve_user_role(exact_uid, u_row["Role"])
+                            tok = create_server_session(exact_uid, stored_pwd, resolved_role)
                             st.session_state.authenticated = True
                             st.session_state.operator_name = exact_uid
-                            st.session_state.user_role = resolve_user_role(exact_uid, u_row["Role"])
-                            st.session_state.pending_cookie_save = (exact_uid, make_session_sig(exact_uid, stored_pwd))
+                            st.session_state.user_role = resolved_role
+                            st.session_state.session_token = tok
+                            st.session_state.pending_ss_save = tok
+                            st.session_state.ss_probe_done = True
                             st.rerun()
                         else:
                             st.error("Galat Password! Apna personal password dalein.")
@@ -611,11 +667,14 @@ with h3:
 with h4:
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     if st.button("🔒 Logout", use_container_width=True):
+        revoke_server_session(st.session_state.session_token)
         st.session_state.authenticated = False
         st.session_state.operator_name = ""
         st.session_state.user_role = "Engineer"
+        st.session_state.session_token = ""
         st.session_state.show_pwd_box = False
-        st.session_state.pending_cookie_clear = True
+        st.session_state.pending_ss_clear = True
+        st.session_state.ss_probe_done = False
         st.rerun()
 
 # Self-Service Change Password Box
@@ -665,7 +724,10 @@ if st.session_state.show_pwd_box:
                         clean_new_pwd = new_pwd_in.strip()
                         users_ws.update_cell(target_row, pwd_col_idx + 1, clean_new_pwd)
                         load_users_cached.clear()
-                        st.session_state.pending_cookie_save = (st.session_state.operator_name, make_session_sig(st.session_state.operator_name, clean_new_pwd))
+                        revoke_server_session(st.session_state.session_token)
+                        new_tok = create_server_session(st.session_state.operator_name, clean_new_pwd, current_role)
+                        st.session_state.session_token = new_tok
+                        st.session_state.pending_ss_save = new_tok
                         st.session_state.show_pwd_box = False
                         st.session_state.flash_msg = f"✅ {st.session_state.operator_name} Sir, aapka naya password Google Sheet mein update ho gaya hai!"
                         st.rerun()
@@ -900,7 +962,7 @@ elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
 
     with st.container(border=True):
         st.markdown("#### ➕ Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
-        
+
         saved_comps = [c for c in get_master_list("Project Component") if c not in BASE_COMPS]
         all_comp_options = BASE_COMPS + saved_comps + ["Other"]
 
@@ -947,7 +1009,7 @@ elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
                 final_lno = l_no.strip() if l_no.strip() else "N/A"
                 final_subj = subj.strip() if subj.strip() else f"{final_cat} - Entry #{new_id}"
                 rem_note = "No reminder set." if int(rem_days) == 0 else f"Submitted with {rem_days}-day reminder."
-                
+
                 if comp_choice == "Other":
                     register_custom_master("Project Component", final_comp, st.session_state.operator_name, d_str_with_time)
                 if cat_choice == "Other":
@@ -955,7 +1017,7 @@ elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
 
                 records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
                 history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"{rem_note} {extra_det.strip()}".strip(), st.session_state.operator_name])
-                
+
                 clear_data_cache()
                 st.session_state.flash_msg = f"✅ Record #{new_id} ({final_subj}) successfully save ho gaya!"
                 st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
@@ -1014,7 +1076,7 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
                 else:
                     curr_time_str = now_ist().strftime("%I:%M %p")
                     d_str_with_time = f"{u_date.strftime('%Y-%m-%d')} ({curr_time_str})"
-                    
+
                     cell = records_ws.find(str(upd_id), in_column=1)
                     is_revise = "Revise" in action_type
                     new_rem_cnt = curr_rem_cnt + 1 if is_revise else curr_rem_cnt
@@ -1041,7 +1103,7 @@ elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
 
                     stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no.strip()})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
                     history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem.strip(), st.session_state.operator_name])
-                    
+
                     clear_data_cache()
                     st.session_state.flash_msg = f"✅ Case #{upd_id} ki timeline update ho gayi! ({d_str_with_time})"
                     st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
