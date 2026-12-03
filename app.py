@@ -56,6 +56,10 @@ if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "operator_name" not in st.session_state:
     st.session_state.operator_name = ""
+if "active_tab" not in st.session_state:
+    st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
+if "flash_msg" not in st.session_state:
+    st.session_state.flash_msg = ""
 
 if not st.session_state.authenticated:
     if st.query_params.get("auth") == valid_token and st.query_params.get("op"):
@@ -215,7 +219,7 @@ if not df_rec.empty:
             df_rec.at[idx, "Is_Overdue"] = False
             df_rec.at[idx, "Is_No_Action"] = False
 
-# Top KPI Cards (Restored to original style)
+# Top KPI Cards
 k1, k2, k3, k4, k5 = st.columns(5)
 k1.markdown(f"<div class='metric-card'><h4>📄 Total Cases</h4><h2>{total_cnt}</h2></div>", unsafe_allow_html=True)
 k2.markdown(f"<div class='metric-card' style='border-color:#3b82f6;'><h4>⏳ In Progress</h4><h2 style='color:#2563eb;'>{in_progress_cnt}</h2></div>", unsafe_allow_html=True)
@@ -230,16 +234,34 @@ if overdue_list:
             esc_txt = f"Reminder #{int(r['Rem_Count_Int'])+1} Due"
             st.error(f"**#{r['ID']} [{r['Component']}] {r['Category_Dept']}** — `{r['Letter_No']}` ({r['Subject']}) | **{esc_txt}** • Beete: **{int(r['Days_Elapsed'])}/{int(r['Rem_Days_Int'])} din**")
 
-# 4 Navigation Tabs
-tab1, tab2, tab3, tab4 = st.tabs([
+# Controlled Navigation Bar (Supports auto-switching after Save/Submit)
+TAB_LIST = [
     "📋 Live Tracking & WhatsApp",
     "➕ Add Any Detail / Letter",
     "📨 Update Action / Revise Letter",
     "📊 Dept Summary & Draft Generator"
-])
+]
+
+selected_tab = st.radio(
+    "Navigation",
+    TAB_LIST,
+    index=TAB_LIST.index(st.session_state.active_tab),
+    horizontal=True,
+    label_visibility="collapsed"
+)
+if selected_tab != st.session_state.active_tab:
+    st.session_state.active_tab = selected_tab
+    st.rerun()
+
+st.markdown("---")
+
+# Show confirmation toast/banner if redirected after Save or Submit
+if st.session_state.flash_msg:
+    st.success(st.session_state.flash_msg)
+    st.session_state.flash_msg = ""
 
 # TAB 1: LIVE TRACKING FEED
-with tab1:
+if st.session_state.active_tab == "📋 Live Tracking & WhatsApp":
     if df_rec.empty:
         st.info("Abhi koi record nahi hai. 'Add Any Detail / Letter' tab se pehla record dalein.")
     else:
@@ -335,7 +357,7 @@ with tab1:
                 st.link_button("📲 WhatsApp", wa_url, use_container_width=True)
 
 # TAB 2: ADD ANY DETAIL / LETTER
-with tab2:
+elif st.session_state.active_tab == "➕ Add Any Detail / Letter":
     st.markdown("#### Naya Clearance, Land Issue, Drawing, ya Letter Record Dalein")
     
     base_comps = ["15 MLD STP", "26 MLD STP", "Both (15 MLD & 26 MLD STP)", "Sewer Network"]
@@ -393,11 +415,13 @@ with tab2:
             
             records_ws.append_row([new_id, final_comp, final_cat, final_lno, final_subj, extra_det.strip(), d_str_only, int(rem_days), 0, "Submitted / Pending", prio, d_str_with_time, d_link.strip(), st.session_state.operator_name])
             history_ws.append_row([new_id, d_str_with_time, "Letter / Case Initiated", f"{rem_note} {extra_det.strip()}".strip(), st.session_state.operator_name])
-            st.success(f"Record #{new_id} save ho gaya!")
+            
+            st.session_state.flash_msg = f"✅ Record #{new_id} ({final_subj}) successfully save ho gaya!"
+            st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
             st.rerun()
 
 # TAB 3: UPDATE ACTION OR SEND REVISE LETTER
-with tab3:
+elif st.session_state.active_tab == "📨 Update Action / Revise Letter":
     if df_rec.empty:
         st.info("Update karne ke liye koi record nahi hai.")
     else:
@@ -479,11 +503,13 @@ with tab3:
 
                 stage_label = f"{clean_status} #{new_rem_cnt} ({rev_letter_no.strip()})" if (is_revise and rev_letter_no.strip()) else (f"{clean_status} #{new_rem_cnt}" if is_revise else clean_status)
                 history_ws.append_row([upd_id, d_str_with_time, stage_label, u_rem.strip(), st.session_state.operator_name])
-                st.success(f"Submitted! '{clean_status}' list mein shamil ho gaya hai.")
+                
+                st.session_state.flash_msg = f"✅ Case #{upd_id} ki timeline update ho gayi! ({d_str_with_time})"
+                st.session_state.active_tab = "📋 Live Tracking & WhatsApp"
                 st.rerun()
 
 # TAB 4: DEPT SUMMARY & AUTO REVISE LETTER DRAFT GENERATOR
-with tab4:
+elif st.session_state.active_tab == "📊 Dept Summary & Draft Generator":
     if df_rec.empty:
         st.info("Report aur draft banane ke liye pehle records dalein.")
     else:
