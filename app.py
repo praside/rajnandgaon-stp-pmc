@@ -4,6 +4,7 @@ import gspread
 from google.oauth2.service_account import Credentials
 from datetime import datetime
 import urllib.parse
+import hashlib
 
 st.set_page_config(page_title="Rajnandgaon STP - PMC Control Room", layout="wide", page_icon="🏗️")
 
@@ -33,12 +34,24 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Multi-Operator Login Screen
+# Persistent Login Token Helper (Taaki refresh karne par logout na ho)
+def make_token(pwd):
+    return hashlib.sha256(pwd.encode()).hexdigest()[:16]
+
+valid_token = make_token(st.secrets["APP_PASSWORD"])
+
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "operator_name" not in st.session_state:
     st.session_state.operator_name = ""
 
+# Check URL parameters if page was refreshed
+if not st.session_state.authenticated:
+    if st.query_params.get("auth") == valid_token and st.query_params.get("op"):
+        st.session_state.authenticated = True
+        st.session_state.operator_name = st.query_params.get("op")
+
+# Multi-Operator Login Screen
 if not st.session_state.authenticated:
     c1, c2, c3 = st.columns([1, 2, 1])
     with c2:
@@ -53,6 +66,8 @@ if not st.session_state.authenticated:
             elif pwd == st.secrets["APP_PASSWORD"]:
                 st.session_state.authenticated = True
                 st.session_state.operator_name = op_name.strip()
+                st.query_params["auth"] = valid_token
+                st.query_params["op"] = op_name.strip()
                 st.rerun()
             else:
                 st.error("Galat Password!")
@@ -73,7 +88,6 @@ def load_data():
     rec_cols = ["ID", "Component", "Category_Dept", "Letter_No", "Subject", "Extra_Details", "Issue_Date", "Reminder_Days", "Reminder_Count", "Status", "Priority", "Last_Action_Date", "Drive_Link", "Updated_By"]
     hist_cols = ["Record_ID", "Update_Date", "Stage_Title", "Remarks", "Operator_Name"]
     
-    # Auto-repair headers if sheet is completely blank
     if not records_ws.row_values(1):
         records_ws.append_row(rec_cols)
     if not history_ws.row_values(1):
@@ -112,6 +126,8 @@ with h1:
 with h2:
     if st.button("🔒 Logout", use_container_width=True):
         st.session_state.authenticated = False
+        st.session_state.operator_name = ""
+        st.query_params.clear()
         st.rerun()
 
 # Calculate Reminders & Escalation
@@ -216,7 +232,6 @@ with tab1:
             """, unsafe_allow_html=True)
             st.progress(prog / 100)
 
-            # WhatsApp Share Text
             wa_msg = (f"*Rajnandgaon STP PMC Update*\n"
                       f"*Component:* {row['Component']}\n"
                       f"*Dept:* {row['Category_Dept']}\n"
